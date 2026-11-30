@@ -81,6 +81,7 @@ interface Quote {
   confidence: number;
   raw_line: string | null;
   message_id: string | null;
+  created_at: string;
 }
 
 interface Decision {
@@ -115,7 +116,7 @@ export const priceAnalyst: AgentModule = {
     const today = todayArt();
     const { data: quotes, error } = await ctx.db
       .from("price_quotes")
-      .select("id, supplier_id, category, model, chip, cellular, inches, screen_mm, edition, capacity, ram_gb, cost_usd, original_price_usd, pricing_basis, bulk_qty, confidence, raw_line, message_id")
+      .select("id, supplier_id, category, model, chip, cellular, inches, screen_mm, edition, capacity, ram_gb, cost_usd, original_price_usd, pricing_basis, bulk_qty, confidence, raw_line, message_id, created_at")
       .eq("quote_date", today)
       .returns<Quote[]>();
     if (error) throw new Error(`price_quotes: ${error.message}`);
@@ -137,11 +138,26 @@ export const priceAnalyst: AgentModule = {
     }
     const nameOf = (id: string | null) => (id ? supplierNames.get(id) ?? "proveedor" : "proveedor sin identificar");
 
-    // Agrupar por producto (categoría + modelo + chip + capacidad normalizados) y quedarse con la
-    // cotización más barata. El chip entra en la clave para que "Air 13 M5" y "Air M5 13" (mismo
-    // producto, orden de palabras distinto) se comparen juntos.
-    const groups = new Map<string, Quote[]>();
+    // Si un mismo proveedor manda más de una lista hoy (la de la mañana y después una corrección,
+    // "ACTUALIZAMOS"), las dos cotizaciones quedan guardadas en price_quotes del mismo día. Sin este
+    // paso, la comparación de abajo las trataba como si fueran de dos proveedores distintos y, al
+    // quedarse con la más barata de TODAS, una suba de precio nunca se reflejaba: la cotización vieja
+    // (más barata) seguía ganándole a la nueva de ese mismo proveedor. Para cada proveedor+producto
+    // nos quedamos solo con la cotización más reciente (created_at más alto) antes de comparar entre
+    // proveedores — así la corrección de la tarde siempre pisa a la lista de la mañana.
+    const latestPerSupplier = new Map<string, Quote>();
     for (const q of quotes) {
+      const productKey = entryKey(q.category, q.model, q.capacity, q.chip, q.inches, q.cellular, q.screen_mm, q.edition);
+      const dedupeKey = `${q.supplier_id ?? `msg:${q.message_id}`}|${productKey}`;
+      const prev = latestPerSupplier.get(dedupeKey);
+      if (!prev || q.created_at > prev.created_at) latestPerSupplier.set(dedupeKey, q);
+    }
+
+    // Agrupar por producto (categoría + modelo + chip + capacidad normalizados) y quedarse con la
+    // cotización más barata entre proveedores. El chip entra en la clave para que "Air 13 M5" y
+    // "Air M5 13" (mismo producto, orden de palabras distinto) se comparen juntos.
+    const groups = new Map<string, Quote[]>();
+    for (const q of latestPerSupplier.values()) {
       const key = entryKey(q.category, q.model, q.capacity, q.chip, q.inches, q.cellular, q.screen_mm, q.edition);
       const list = groups.get(key) ?? [];
       list.push(q);
