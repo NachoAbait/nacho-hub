@@ -184,6 +184,61 @@ export async function generateAllBanners(only?: Category[]): Promise<GenerateAll
   return out;
 }
 
+function selfOrigin(): string {
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
+  return `http://localhost:${process.env.PORT ?? 3000}`;
+}
+
+/**
+ * Como generateAllBanners, pero cada categoría corre en SU PROPIA invocación serverless (un POST a
+ * /api/designer/generate) en vez de las 7 adentro del mismo proceso con un solo Chromium compartido.
+ *
+ * Por qué hizo falta: con el catálogo creciendo (iPhone ya tiene 15 variantes activas), la búsqueda
+ * binaria de filas de renderFittedBanner se repite más veces por categoría, y las 7 categorías
+ * seguidas en una sola invocación empezaron a superar el tiempo real de la función en Vercel. Un
+ * timeout de la plataforma NO es un error de JS — mata el proceso en seco, nadie llega al catch de
+ * runAgent, y la fila de agent_runs queda en "running" para siempre. Se vio empeorando día a día:
+ * 7/7 categorías el 28-11, 6/7 el 29-11, 3/7 el 30-11 (2026), siempre la primera en faltar es la que
+ * venía después de la última que llegó a tiempo.
+ *
+ * Separando cada categoría en su propia invocación, una que tarde de más solo se demora a sí misma:
+ * no le come tiempo a las demás (corren en paralelo) ni cuelga la corrida entera si una sola falla
+ * (Promise.allSettled) — así la fila de agent_runs siempre llega a cerrarse, aunque sea con alguna
+ * categoría marcada como error.
+ */
+export async function generateAllBannersViaHttp(only?: Category[]): Promise<GenerateAllResult[]> {
+  const secret = process.env.CRON_SECRET;
+  const origin = selfOrigin();
+  const categories = only ?? CATEGORIES;
+
+  const settled = await Promise.allSettled(
+    categories.map(async (category): Promise<GenerateAllResult> => {
+      const products = await activeProducts(category);
+      if (products.length === 0) return { category, ok: false, error: "sin productos activos", products: 0 };
+
+      const res = await fetch(`${origin}/api/designer/generate`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(secret ? { authorization: `Bearer ${secret}` } : {}),
+        },
+        body: JSON.stringify({ category }),
+      });
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; banner?: Banner; error?: string } | null;
+      if (!res.ok || !body?.ok || !body.banner) {
+        return { category, ok: false, error: body?.error ?? `HTTP ${res.status}`, products: products.length };
+      }
+      return { category, ok: true, banner: body.banner, products: products.length };
+    }),
+  );
+
+  return settled.map((r, i) =>
+    r.status === "fulfilled"
+      ? r.value
+      : { category: categories[i], ok: false, error: r.reason instanceof Error ? r.reason.message : String(r.reason), products: 0 },
+  );
+}
+
 /** Último banner generado de una categoría, o null. */
 export async function latestBanner(category: Category): Promise<Banner | null> {
   const { data, error } = await supabaseAdmin()

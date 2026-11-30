@@ -1,11 +1,18 @@
 import type { AgentModule } from "@/lib/agents/runtime";
-import { generateAllBanners } from "@/lib/designer/generate";
+import { generateAllBannersViaHttp } from "@/lib/designer/generate";
 import { syncProductsFromNexios } from "@/lib/designer/sync";
 import { CATEGORY_LABEL } from "@/lib/types";
 
 /**
  * Designer (Nico): sincroniza el catálogo desde NexiOS y arma el banner de cada categoría.
  * No usa Claude: es un pipeline determinista (HTML + Playwright).
+ *
+ * Cada categoría corre en su propia invocación de /api/designer/generate (generateAllBannersViaHttp),
+ * no las 7 adentro de esta misma corrida: con el catálogo creciendo, hacerlas todas seguidas con un
+ * solo Chromium empezó a superar el tiempo real de la función y la corrida quedaba colgada en
+ * "running" para siempre (ver comentario en lib/designer/generate.tsx). No volver a la versión en
+ * proceso (generateAllBanners) acá — esa sigue sirviendo para el botón manual del dashboard, que
+ * regenera pocas categorías a la vez con un humano esperando.
  */
 export const designer: AgentModule = {
   id: "designer",
@@ -15,7 +22,7 @@ export const designer: AgentModule = {
     const sync = await syncProductsFromNexios(ctx.db);
     ctx.log(sync.synced ? `catálogo sincronizado: ${sync.upserted} productos, ${sync.deactivated} dados de baja` : `sin sync: ${sync.reason}`);
 
-    const results = await generateAllBanners();
+    const results = await generateAllBannersViaHttp();
     const ok = results.filter((r) => r.ok);
     const failed = results.filter((r) => !r.ok && r.products > 0);
     const empty = results.filter((r) => r.products === 0);
