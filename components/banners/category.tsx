@@ -4,7 +4,7 @@ import type { Product, ProductAttributes } from "@/lib/types";
 import type { Category } from "@/lib/types";
 
 /** Subir cuando cambie el diseño; queda guardado en snapshot_json. */
-export const BANNER_TEMPLATE_VERSION = 6;
+export const BANNER_TEMPLATE_VERSION = 7;
 
 export const BANNER_SIZE = { width: 1080, height: 1920 } as const;
 
@@ -21,8 +21,18 @@ export const MAX_VARIANT_ROWS = 20;
 /** Ya no hay foto grande de categoría arriba de todo en ninguna historia: ese espacio se le suma
  * siempre a las cards. Cuantas menos filas entran, más margen libre queda — así que el tamaño de
  * letra/foto de cada card escala hacia arriba cuando el catálogo de la categoría es chico (ver
- * sizeScale()), en vez de dejar ese espacio de más vacío. */
+ * sizeScale()), en vez de dejar ese espacio de más vacío.
+ *
+ * El piso de "1" estaba calibrado para 11 filas (el catálogo más apretado que había cuando se
+ * escribió esto). iPhone ya pasó esa marca (14 filas hoy, 30-11-2026) y goblin.capRows() se quedaba
+ * cortando los modelos más caros (el 18 Pro Max, el más nuevo) en vez de los baratos, porque
+ * renderFittedBanner() prueba a achicar FILAS, no LETRA — sin un escalón más chico que "1", 14 filas
+ * genuinamente no entraban y el 18 Pro Max desaparecía del banner. Sumar escalones por debajo de 1
+ * para catálogos grandes le da a renderFittedBanner la chance de achicar texto/fotos ANTES de
+ * rendirse y empezar a ocultar productos enteros. */
 function sizeScale(totalRows: number): number {
+  if (totalRows >= 16) return 0.85;
+  if (totalRows >= 13) return 0.92;
   if (totalRows >= 11) return 1;
   if (totalRows >= 9) return 1.1;
   if (totalRows >= 7) return 1.22;
@@ -161,17 +171,28 @@ export function countVariantRows(category: Category, products: BannerProduct[]):
   return groupProducts(category, products).reduce((sum, g) => sum + g.variants.length, 0);
 }
 
-/** Corta por FILA total (no por card): una card larga nunca empuja a las demás fuera del cuadro. */
+/**
+ * Corta por FILA total (no por card): una card larga nunca empuja a las demás fuera del cuadro.
+ *
+ * Si no entran todas, se sacrifican los modelos más BARATOS, no los más caros — `groups` ya viene
+ * ordenado barato→caro (ver groupProducts), así que se recorre de atrás para adelante (el más caro
+ * primero) hasta llenar el cupo, y se restaura el orden barato→caro al armar la salida. Antes se
+ * cortaba desde el principio (barato→caro) y se perdía lo último de la lista, que es justo lo más
+ * nuevo/caro — así desapareció el iPhone 18 Pro Max de un banner real el 30-11-2026, con Nacho
+ * pidiendo explícitamente mostrar el flagship antes que un modelo de entrada.
+ */
 function capRows(groups: Group[], maxRows: number): Group[] {
-  const out: Group[] = [];
+  const kept: Group[] = [];
   let used = 0;
-  for (const g of groups) {
+  for (let i = groups.length - 1; i >= 0; i--) {
     if (used >= maxRows) break;
+    const g = groups[i];
     const take = Math.min(g.variants.length, maxRows - used);
-    out.push({ ...g, variants: g.variants.slice(0, take) });
+    const variants = take < g.variants.length ? g.variants.slice(g.variants.length - take) : g.variants;
+    kept.unshift({ ...g, variants });
     used += take;
   }
-  return out;
+  return kept;
 }
 
 const ICONS = {
