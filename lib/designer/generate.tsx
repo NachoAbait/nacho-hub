@@ -185,6 +185,14 @@ export async function generateAllBanners(only?: Category[]): Promise<GenerateAll
 }
 
 function selfOrigin(): string {
+  // OJO: VERCEL_URL es la URL propia de ESTE deployment puntual (el hash), y Vercel la protege con
+  // su propio gate ("Deployment Protection") aunque sea producción — llamarse a uno mismo por ahí
+  // devuelve 401 "Protected deployment" (confirmado en vivo el 30-11-2026). El dominio de
+  // producción del proyecto (VERCEL_PROJECT_PRODUCTION_URL, ej. nacho-hub.vercel.app) no tiene esa
+  // protección, así que es la que hay que usar para la corrida de todos los días.
+  if (process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  }
   if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
   return `http://localhost:${process.env.PORT ?? 3000}`;
 }
@@ -224,9 +232,13 @@ export async function generateAllBannersViaHttp(only?: Category[]): Promise<Gene
         },
         body: JSON.stringify({ category }),
       });
-      const body = (await res.json().catch(() => null)) as { ok?: boolean; banner?: Banner; error?: string } | null;
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; banner?: Banner; error?: unknown } | null;
       if (!res.ok || !body?.ok || !body.banner) {
-        return { category, ok: false, error: body?.error ?? `HTTP ${res.status}`, products: products.length };
+        // body.error puede no ser un string (ej. la página de protección de Vercel devuelve
+        // {code, message} en vez de nuestro {error: string} — así se vio el 30-11-2026, antes de
+        // arreglar selfOrigin()). Nunca lo metemos crudo en un template string ("[object Object]").
+        const message = typeof body?.error === "string" ? body.error : body?.error ? JSON.stringify(body.error) : `HTTP ${res.status}`;
+        return { category, ok: false, error: message, products: products.length };
       }
       return { category, ok: true, banner: body.banner, products: products.length };
     }),
