@@ -24,15 +24,15 @@ export const MAX_VARIANT_ROWS = 20;
  * sizeScale()), en vez de dejar ese espacio de más vacío.
  *
  * El piso de "1" estaba calibrado para 11 filas (el catálogo más apretado que había cuando se
- * escribió esto). iPhone ya pasó esa marca (14 filas hoy, 30-11-2026) y goblin.capRows() se quedaba
+ * escribió esto). iPhone ya pasó esa marca (14 filas hoy, 30-11-2026) y capRows() se quedaba
  * cortando los modelos más caros (el 18 Pro Max, el más nuevo) en vez de los baratos, porque
  * renderFittedBanner() prueba a achicar FILAS, no LETRA — sin un escalón más chico que "1", 14 filas
  * genuinamente no entraban y el 18 Pro Max desaparecía del banner. Sumar escalones por debajo de 1
  * para catálogos grandes le da a renderFittedBanner la chance de achicar texto/fotos ANTES de
  * rendirse y empezar a ocultar productos enteros. */
 function sizeScale(totalRows: number): number {
-  if (totalRows >= 16) return 0.85;
-  if (totalRows >= 13) return 0.92;
+  if (totalRows >= 16) return 0.8;
+  if (totalRows >= 13) return 0.86;
   if (totalRows >= 11) return 1;
   if (totalRows >= 9) return 1.1;
   if (totalRows >= 7) return 1.22;
