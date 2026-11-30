@@ -13,6 +13,7 @@ export interface ComparisonQuote {
   confidence: number;
   rawLine: string | null;
   messageId: string | null;
+  createdAt: string;
 }
 
 export interface ComparisonRow {
@@ -53,6 +54,7 @@ interface RawQuote {
   confidence: number;
   raw_line: string | null;
   message_id: string | null;
+  created_at: string;
 }
 
 interface RawUpdate {
@@ -76,7 +78,7 @@ export async function loadComparisonRows(db: SupabaseClient, today: string): Pro
   const [{ data: quotes }, { data: suppliers }, { data: updates }] = await Promise.all([
     db
       .from("price_quotes")
-      .select("supplier_id, category, model, chip, cellular, inches, screen_mm, edition, capacity, ram_gb, cost_usd, original_price_usd, pricing_basis, bulk_qty, confidence, raw_line, message_id")
+      .select("supplier_id, category, model, chip, cellular, inches, screen_mm, edition, capacity, ram_gb, cost_usd, original_price_usd, pricing_basis, bulk_qty, confidence, raw_line, message_id, created_at")
       .eq("quote_date", today)
       .returns<RawQuote[]>(),
     db.from("suppliers").select("id, name, phone").returns<{ id: string; name: string | null; phone: string }[]>(),
@@ -114,8 +116,13 @@ export async function loadComparisonRows(db: SupabaseClient, today: string): Pro
       if (!row.ramGb && q.ram_gb) row.ramGb = q.ram_gb;
       if (q.model.length > row.model.length) row.model = q.model;
     }
+    // Si el mismo proveedor mandó más de una lista hoy (la de la mañana y después una corrección),
+    // nos quedamos con la cotización MÁS RECIENTE de ese proveedor, no con la más barata de las
+    // suyas: antes, una suba de precio nunca se reflejaba acá porque la cotización vieja (más
+    // barata) le seguía ganando a su propia corrección más nueva (mismo bug que tenía price-analyst,
+    // ver su commit — este cuadro usa su propia cuenta aparte y no lo heredaba).
     const prev = row.bySupplier.get(q.supplier_id);
-    if (!prev || q.cost_usd < prev.cost) {
+    if (!prev || q.created_at > prev.createdAt) {
       row.bySupplier.set(q.supplier_id, {
         supplierId: q.supplier_id,
         supplierName: supplierName.get(q.supplier_id) ?? q.supplier_id,
@@ -126,6 +133,7 @@ export async function loadComparisonRows(db: SupabaseClient, today: string): Pro
         confidence: q.confidence,
         rawLine: q.raw_line,
         messageId: q.message_id,
+        createdAt: q.created_at,
       });
     }
   }
