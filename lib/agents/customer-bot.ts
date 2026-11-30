@@ -90,6 +90,21 @@ async function getOrCreateConversation(phone: string, name: string | null): Prom
   return created;
 }
 
+/**
+ * Nacho le escribió a mano a este cliente desde la app de WhatsApp Business (echo de coexistencia,
+ * ver parseOwnerEchoWebhook en lib/whatsapp-cloud.ts). Mismo mecanismo que un handoff del bot: se
+ * calla en esta charla hasta que termine el día, así no se cruza con lo que Nacho ya está hablando
+ * en vivo. No guarda el mensaje de Nacho (no lo tenemos en texto, el echo solo trae el teléfono) ni
+ * genera ninguna respuesta — solo pausa.
+ */
+export async function pauseConversationForToday(phone: string): Promise<void> {
+  const conversation = await getOrCreateConversation(phone, null);
+  await supabaseAdmin()
+    .from("customer_conversations")
+    .update({ status: "handed_off", handed_off_until: endOfTodayArgentinaUTC() })
+    .eq("id", conversation.id);
+}
+
 async function recentHistory(conversationId: string): Promise<{ role: "customer" | "bot"; body: string }[]> {
   const db = supabaseAdmin();
   const { data } = await db

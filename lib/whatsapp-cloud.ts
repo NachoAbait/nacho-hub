@@ -51,6 +51,31 @@ export interface InboundWhatsAppMessage {
   messageId: string;
 }
 
+/**
+ * Cuando el número está en "coexistencia" (la app de WhatsApp Business y la Cloud API conectadas al
+ * mismo número), Meta manda un webhook APARTE cada vez que Nacho manda un mensaje a mano desde la
+ * app en su celular: field "smb_message_echoes" (array "message_echoes", no "messages"). Sirve para
+ * detectar que Nacho ya le escribió a ese cliente hoy y Fede (el bot) tiene que callarse el resto del
+ * día en esa conversación — sin esto, el bot no tiene ninguna forma de saber que Nacho ya contestó.
+ * Devuelve los teléfonos de clientes (campo "to" del echo) a los que Nacho les escribió en este webhook.
+ */
+export function parseOwnerEchoWebhook(body: unknown): string[] {
+  const entries = ((body as { entry?: unknown[] })?.entry ?? []) as { changes?: unknown[] }[];
+  const phones = new Set<string>();
+  for (const entry of entries) {
+    for (const change of entry.changes ?? []) {
+      const c = change as { field?: string; value?: Record<string, unknown> };
+      if (c.field !== "smb_message_echoes") continue;
+      const echoes = (c.value?.message_echoes ?? []) as Array<Record<string, unknown>>;
+      for (const echo of echoes) {
+        const to = echo.to;
+        if (typeof to === "string" && to) phones.add(to.replace(/^\+/, ""));
+      }
+    }
+  }
+  return [...phones];
+}
+
 /** Extrae el primer mensaje de texto de un webhook de Meta. Null si no es un mensaje de texto (status, imagen, etc). */
 export function parseInboundWebhook(body: unknown): InboundWhatsAppMessage | null {
   const entry = (body as { entry?: unknown[] })?.entry?.[0] as { changes?: unknown[] } | undefined;
