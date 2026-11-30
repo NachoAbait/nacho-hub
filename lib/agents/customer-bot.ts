@@ -117,6 +117,20 @@ async function recentHistory(conversationId: string): Promise<{ role: "customer"
   return (data ?? []).reverse();
 }
 
+/**
+ * El saludo de presentación va SIEMPRE primero, así que no se lo dejamos al modelo: cuando iba adentro
+ * de su propio array "replies" junto con el resto de la respuesta, a veces el modelo lo ubicaba en
+ * otra posición (ej. después del mensaje con los requisitos de plan canje) y llegaba al cliente
+ * desordenado — visto en vivo el 30-11-2026 ("Hola Mili! Soy Fede..." como el 2do mensaje, no el 1ro).
+ * Armándolo acá, en código, queda garantizado que es siempre el primer mensaje de la charla.
+ */
+function presentationLine(name: string | null): string {
+  const variants = name
+    ? [`Hola ${name}! Soy Fede de BNB Store 👋`, `¡Hola ${name}! Te atiende Fede de BNB Store 👋`, `Hola ${name}, soy Fede de BNB Store 👋`]
+    : [`Hola! Soy Fede de BNB Store 👋`, `¡Hola! Te atiende Fede de BNB Store 👋`];
+  return variants[Math.floor(Math.random() * variants.length)];
+}
+
 async function saveMessage(conversationId: string, role: "customer" | "bot", body: string): Promise<void> {
   const db = supabaseAdmin();
   await db.from("customer_messages").insert({ conversation_id: conversationId, role, body });
@@ -480,10 +494,13 @@ tener que leer toda la charla. Ejemplos de la onda: "Quiere comprar el iPhone 16
 White) a US$650, dijo que pasa hoy." / "Pregunta si se puede pagar en 12 cuotas el iPhone 15 sellado."
 Esto NUNCA se le muestra al cliente, es solo para uso interno — no lo mezcles con "replies".
 
-Si es la PRIMERA vez que este cliente escribe (te lo aviso abajo), presentate antes de responder: algo
-como "Hola! Soy Fede de BNB Store 👋" con tus palabras, nunca la misma frase siempre — y recién ahí
-seguís con la consulta. Si ya hablaron antes, NO te vuelvas a presentar, saludás como se saluda a alguien
-conocido (o directo contestás, según el tono de la charla).
+El saludo de presentación ("Hola! Soy Fede de BNB Store 👋") para un cliente que escribe por primera
+vez lo manda el sistema APARTE, como el primer mensaje de la charla, antes de que veas vos la consulta
+— nunca lo escribas ni lo repitas vos, ni la primera vez ni las siguientes. Aunque te avise abajo que
+es la primera vez que este cliente escribe, no hace falta que lo saludes ni te presentes de nuevo: el
+saludo ya está mandado, arrancá directo respondiendo la consulta. Si ya hablaron antes (no es la
+primera vez), saludás como se saluda a alguien conocido (o directo contestás, según el tono de la
+charla) — tampoco ahí te presentás de nuevo.
 
 Devolvé SIEMPRE un JSON con "replies" (array de uno o más mensajes, cada uno tal cual se manda, sin firma
 ni "- Nacho"), "handoff" (true solo si corresponde derivar; false en cualquier otra respuesta) y
@@ -521,18 +538,20 @@ export async function answerCustomerMessage(phone: string, name: string | null, 
     system: SYSTEM_PROMPT,
     prompt:
       `${catalog}\n\n---\n` +
-      `${isFirstContact ? "Este cliente te escribe por primera vez: presentate." : "Ya hablaron antes: no te vuelvas a presentar."}\n\n` +
+      `${isFirstContact ? "Este cliente te escribe por primera vez — el saludo de presentación ya se le mandó aparte, arrancá directo con tu respuesta a la consulta, sin presentarte." : "Ya hablaron antes: no te vuelvas a presentar."}\n\n` +
       `Conversación con ${name ?? "este cliente"} hasta ahora:\n${transcript}\n\nRespondé el último mensaje del cliente.`,
     schema: ReplySchema,
     usage,
   });
 
-  for (const msg of result.replies) await saveMessage(conversation.id, "bot", msg);
+  const replies = isFirstContact ? [presentationLine(name), ...result.replies] : result.replies;
+
+  for (const msg of replies) await saveMessage(conversation.id, "bot", msg);
   if (result.handoff) {
     await supabaseAdmin()
       .from("customer_conversations")
       .update({ status: "handed_off", handed_off_until: endOfTodayArgentinaUTC() })
       .eq("id", conversation.id);
   }
-  return { ...result, usage, conversationId: conversation.id };
+  return { ...result, replies, usage, conversationId: conversation.id };
 }
