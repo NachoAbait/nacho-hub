@@ -45,10 +45,16 @@ async function upsertDecision(db: SupabaseClient, today: string, key: DecisionKe
   // vs "+ Cell"), así que una igualdad exacta de texto nunca encontraba la fila ya pendiente y
   // dejaba una nueva cada vez que Martín volvía a correr — de ahí los "modelos nuevos" duplicados
   // en el panel de Bruno. Comparamos con la misma clave normalizada que usa el resto del matching.
+  //
+  // A diferencia del caso de arriba, acá NO se limita a las filas creadas hoy: un modelo nuevo no
+  // tiene "el precio de hoy" (no hay producto todavía), es solo un pendiente de alta que sigue
+  // esperando que Nacho decida. Con el filtro de hoy, cada vez que un proveedor lo volvía a cotizar
+  // AL DÍA SIGUIENTE no encontraba la fila de ayer (quedaba afuera de la ventana) y dejaba una
+  // segunda — así se acumularon hasta 11 filas idénticas de un mismo producto (iPad 32GB) que Nacho
+  // nunca pensaba crear. Ahora se busca en todo el histórico pendiente, sin corte de fecha.
   const { data: candidates } = await db
     .from("price_updates")
     .select("id, model, capacity, chip, cellular, inches, screen_mm, edition")
-    .gte("created_at", `${today}T00:00:00-03:00`)
     .not("review_status", "in", "(confirmed,corrected)")
     .is("hub_product_id", null)
     .is("nexios_catalog_id", null)
