@@ -67,6 +67,12 @@ const TOPE_OCULTAR = 0.25;
  * - Algo visible que nadie cotizó hoy → se oculta (hideCandidates), salvo que el freno
  *   TOPE_OCULTAR salte (lista parcial sospechosa: ahí sí queda pendiente de confirmar, única
  *   excepción a "todo automático").
+ * - Auditoría de costo (priceAuditFixed, 02-12-2026): Nacho pidió explícitamente que Bruno sea quien
+ *   controla que el catálogo refleje lo que le pasó Martín, no que confíe en que cada decisión de
+ *   Martín se haya aplicado bien. Por cada producto del catálogo, vuelve a comparar contra la
+ *   cotización más barata de HOY (la misma que usa para mostrar/ocultar) y corrige el costo si no
+ *   coincide — red de seguridad aparte del punto 0, para el caso en que Martín marcó "sin cambios"
+ *   con un costo que en realidad no era el del catálogo (visto en vivo con un Apple Watch SE 3).
  * 0. Aplicar los cambios de costo que Martín dejó pendientes para productos que YA existen en el
  *    catálogo (`status: "detected"`) — desde el 19-11-2026, esto NUNCA pide aprobación: sea para
  *    arriba o para abajo, chico o grande, con poca confianza o sin costo previo para comparar.
@@ -142,6 +148,28 @@ export const catalogManager: AgentModule = {
 
     // Nunca tocamos accesorios (device_type "accessory"): Lucas no cotiza eso, no hay forma de saber si hay stock.
     const tracked = catalog.filter((r) => DEVICE_TO_CATEGORY[r.device_type] != null);
+
+    // Auditoría de costo: red de seguridad aparte de Martín. Visto en vivo el 02-12-2026 (Apple
+    // Watch SE 3 44mm): su comparación quedó "sin cambios" con un costo viejo aunque GREMIO lo había
+    // cotizado más barato ese mismo día — el catálogo nunca se enteró. Acá se vuelve a comparar cada
+    // producto (visible u oculto) contra la cotización más barata de HOY que ya tenemos juntada
+    // (quoteInfoByKey, de price_quotes + price_updates): si no coincide con lo que está guardado,
+    // Bruno lo corrige directo, sin esperar a que Martín lo note. Nacho pidió exactamente esto: que
+    // Bruno sea quien controla que el catálogo refleje lo que le pasó Martín, en vez de confiar en
+    // que cada decisión de Martín se haya aplicado bien.
+    const priceAuditFixed: string[] = [];
+    for (const r of tracked) {
+      const cat = DEVICE_TO_CATEGORY[r.device_type]!;
+      const info = quoteInfoByKey.get(entryKey(cat, catalogModelText(r), r.capacity));
+      if (!info) continue;
+      const current = r.cost_usd == null ? null : Number(r.cost_usd);
+      if (current != null && Math.abs(current - info.cost) < 0.5) continue;
+      const margin = r.margin_usd == null ? null : Number(r.margin_usd);
+      const newPrice = margin != null ? info.cost + margin : r.price_usd;
+      await nexios()!.from("price_catalog").update({ cost_usd: info.cost, price_usd: newPrice, updated_at: new Date().toISOString() }).eq("id", r.id);
+      await ctx.db.from("products").update({ cost_usd: info.cost, ...(newPrice != null ? { price_usd: newPrice } : {}) }).eq("nexios_catalog_id", r.id);
+      priceAuditFixed.push(`${CATEGORY_LABEL[cat]}: ${catalogModelText(r)}${r.capacity ? " " + r.capacity : ""} (US$ ${current ?? "sin costo"} → US$ ${info.cost})`);
+    }
 
     // Candidatos a mostrar (siempre se evalúan): lo que cotizaron hoy y estaba oculto.
     const showCandidates = tracked.filter((r) => !r.public_visible && quotedKeys.has(entryKey(DEVICE_TO_CATEGORY[r.device_type]!, catalogModelText(r), r.capacity)));
@@ -277,6 +305,10 @@ export const catalogManager: AgentModule = {
     if (reconciled) {
       lines.push("", `${reconciled} "modelo${reconciled === 1 ? "" : "s"} nuevo${reconciled === 1 ? "" : "s"}" que quedaron pendientes de otro día ya estaban en el catálogo (los diste de alta por otro lado): les apliqué el costo de hoy y los saqué de la lista.`);
     }
+    if (priceAuditFixed.length) {
+      lines.push("", `## Costos que no coincidían con lo cotizado hoy (corregidos)`);
+      for (const line of priceAuditFixed) lines.push(`- ${line}`);
+    }
     if (applied.shown) {
       lines.push("", `Volvieron a mostrarse ${applied.shown} (un proveedor los cotizó de nuevo hoy):`);
       for (const r of showCandidates) lines.push(`- ${fmtRow(r)}`);
@@ -301,7 +333,7 @@ export const catalogManager: AgentModule = {
         lines.push(`- **${CATEGORY_LABEL[m.category]}: ${m.model}${detail ? " " + detail : ""}${m.capacity ? " " + m.capacity : ""}** — costo US$ ${m.detectedCostUsd}`);
       }
     }
-    if (!applied.shown && !applied.hidden && !frenado && !created.length && !createFailed.length && !reconciled) {
+    if (!applied.shown && !applied.hidden && !frenado && !created.length && !createFailed.length && !reconciled && !priceAuditFixed.length) {
       lines.push("", "Nada para hacer: el catálogo ya refleja lo que cotizaron hoy.");
     }
     lines.push("", "## Para hoy");
@@ -311,6 +343,7 @@ export const catalogManager: AgentModule = {
 
     const summaryParts: string[] = [];
     if (priceAutoApply.applied) summaryParts.push(`${priceAutoApply.applied} costos aplicados solo`);
+    if (priceAuditFixed.length) summaryParts.push(`${priceAuditFixed.length} costos desactualizados corregidos`);
     if (reconciled) summaryParts.push(`${reconciled} "nuevos" resueltos (ya estaban)`);
     if (applied.shown) summaryParts.push(`${applied.shown} mostrados`);
     if (applied.hidden) summaryParts.push(`${applied.hidden} ocultados`);
@@ -323,7 +356,7 @@ export const catalogManager: AgentModule = {
       summary: summaryParts.length ? summaryParts.join(" · ") : "sin cambios",
       data: {
         hidden: applied.hidden, shown: applied.shown, frenado, tope, visibles, pendingVisibility,
-        newModels: createFailed, created, reconciled,
+        newModels: createFailed, created, reconciled, priceAuditFixed,
         priceAutoApplied: priceAutoApply.applied, priceAutoAppliedCategories: priceAutoApply.categories,
       },
     };
