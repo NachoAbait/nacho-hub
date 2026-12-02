@@ -35,9 +35,10 @@ import { computeMarketReport, type MarketReport } from "@/lib/market-report";
 import { getSetting, latestReport, todayArt } from "@/lib/agents/runtime";
 import { generateAllBanners } from "@/lib/designer/generate";
 import { syncProductsFromNexios } from "@/lib/designer/sync";
-import { CATEGORY_TO_DEVICE, DEVICE_TO_CATEGORY, NEXIOS_ORG_ID, catalogModelText, fetchCatalog, nexios, normalizeCapacity, normalizeModel, type NexiosCatalogRow } from "@/lib/nexios";
-import { entryKey, wordsMatch } from "@/lib/agents/catalog-match";
+import { fetchCatalog, nexios, normalizeCapacity, normalizeModel } from "@/lib/nexios";
+import { wordsMatch } from "@/lib/agents/catalog-match";
 import { averageMargin, type PendingNewModel, type PendingVisibility } from "@/lib/agents/catalog-manager";
+import { createCatalogRow, type NewModelInput } from "@/lib/agents/catalog-create";
 import { isCategory, type BusinessContext, type Category } from "@/lib/types";
 
 export interface ActionResult {
@@ -765,35 +766,8 @@ export async function applyCatalogVisibility(id: string, action: "hide" | "show"
 }
 
 /**
- * Atributos de NexiOS para un modelo nuevo, cuando no hay ninguna fila hermana de la que copiarlos
- * (createCatalogProduct). NexiOS NUNCA guarda esto en el nombre: el diámetro de Apple Watch va en
- * attributes.screen ("40mm"), el chip y las pulgadas de iPad/MacBook en attributes.chip/screen, y la
- * conectividad celular (+Cell) en attributes.connectivity — "GPS"/"GPS + Cellular" para Watch,
- * "WiFi"/"WiFi + Cellular" para iPad.
- */
-function buildAttributes(
-  device: string,
-  u: { chip: string | null; cellular: boolean; inches: number | null; screen_mm: number | null; ram_gb: number | null; edition: string | null },
-): NexiosCatalogRow["attributes"] {
-  const attrs: NonNullable<NexiosCatalogRow["attributes"]> = {};
-  if (device === "apple_watch") {
-    if (u.screen_mm) attrs.screen = `${u.screen_mm}mm`;
-    attrs.connectivity = u.cellular ? "GPS + Cellular" : "GPS";
-  } else if (device === "ipad" || device === "macbook") {
-    if (u.chip) attrs.chip = u.chip;
-    if (u.inches) attrs.screen = `${u.inches}"`;
-    if (u.ram_gb) attrs.ram = `${u.ram_gb}GB`;
-    if (device === "ipad" && u.cellular) attrs.connectivity = "WiFi + Cellular";
-  } else if (device === "console") {
-    if (u.edition) attrs.edition = u.edition;
-  }
-  return Object.keys(attrs).length ? attrs : null;
-}
-
-/**
- * Nacho confirma un modelo nuevo: se crea la fila en NexiOS (fuente real) con el margen sugerido
- * por Bruno, se sincroniza al hub y se regenera el banner de esa categoría. Como con cualquier otro
- * precio, nada se crea sin este click.
+ * Nacho confirma a mano un modelo que Bruno no pudo dar de alta solo (createCatalogRow falló, ej.
+ * por un error de NexiOS): mismo camino que el agente, por si hace falta reintentar desde el panel.
  */
 export async function createCatalogProduct(updateId: string): Promise<ActionResult> {
   try {
@@ -802,61 +776,16 @@ export async function createCatalogProduct(updateId: string): Promise<ActionResu
       .from("price_updates")
       .select("id, category, model, capacity, chip, cellular, inches, screen_mm, edition, ram_gb, detected_cost_usd")
       .eq("id", updateId)
-      .single<{
-        id: string; category: string; model: string; capacity: string | null;
-        chip: string | null; cellular: boolean; inches: number | null; screen_mm: number | null; edition: string | null; ram_gb: number | null;
-        detected_cost_usd: number;
-      }>();
+      .single<NewModelInput>();
     if (!u) return { ok: false, message: "No encontré esa recomendación" };
-    if (!isCategory(u.category)) return { ok: false, message: "Categoría inválida" };
 
-    const nx = nexios();
-    if (!nx) return { ok: false, message: "Falta la conexión con NexiOS" };
-
-    const device = CATEGORY_TO_DEVICE[u.category as Category];
-    // onlyVisible: false — el "sibling" de la misma familia (de abajo) puede estar oculto hoy por
-    // falta de cotización; si no lo vemos, se crea un producto duplicado en vez de reusar su texto.
-    const catalog = (await fetchCatalog({ onlyVisible: false })) ?? [];
-    const margins = catalog.filter((r) => r.device_type === device && r.margin_usd != null).map((r) => r.margin_usd as number);
-    const margin = margins.length ? Math.round(margins.reduce((a, b) => a + b, 0) / margins.length) : 0;
-    const cost = Number(u.detected_cost_usd);
-    const price = cost + margin;
-
-    // Si ya hay otra fila del mismo modelo (misma familia, ignorando la capacidad — ej. "18 Pro"
-    // 256GB y 512GB ya cargados, esto es el 1TB), usamos el MISMO texto y atributos que esa fila en
-    // vez del texto que armó Lucas/Martín: si no, NexiOS guarda "iPhone 18 Pro" para el nuevo y "18
-    // Pro" para los viejos, y quedan como dos productos distintos en vez de variantes del mismo.
-    const familyKey = entryKey(u.category as Category, u.model, null, u.chip, u.inches, u.cellular, u.screen_mm, u.edition);
-    const sibling = catalog.find(
-      (r) => DEVICE_TO_CATEGORY[r.device_type] === u.category && entryKey(u.category as Category, catalogModelText(r), null) === familyKey,
-    );
-    const model = sibling?.model ?? u.model;
-    // Sin una fila hermana de la que copiar attributes, los armamos acá: NexiOS guarda el chip, las
-    // pulgadas, el diámetro de Apple Watch y la conectividad celular en atributos propios, NUNCA en
-    // el nombre — antes esto quedaba null y lo que Lucas/Martín detectaron se perdía (o, peor, se
-    // guardaba pegado al nombre si nadie lo había separado río arriba).
-    const attributes = sibling?.attributes ?? buildAttributes(device, u);
-
-    const { data: row, error } = await nx
-      .from("price_catalog")
-      .insert({
-        organization_id: NEXIOS_ORG_ID, device_type: device, model, capacity: u.capacity, attributes,
-        condition: "new_sealed", cost_usd: cost, margin_usd: margin, price_usd: price,
-        is_active: true, public_visible: true,
-      })
-      .select("id")
-      .single<{ id: string }>();
-    if (error || !row) return fail(new Error(`No pude crear en NexiOS: ${error?.message}`));
-
-    await db
-      .from("price_updates")
-      .update({ nexios_catalog_id: row.id, status: "applied", review_status: "confirmed", new_price_usd: price, applied_at: new Date().toISOString() })
-      .eq("id", updateId);
+    const result = await createCatalogRow(db, u);
+    if (!result.ok) return fail(new Error(result.error));
 
     await syncProductsFromNexios(db);
-    regenerateBannersAfterResponse([u.category]);
+    regenerateBannersAfterResponse([result.category]);
     revalidatePath("/");
-    return { ok: true, message: `Creado: US$ ${cost} + margen US$ ${margin} = US$ ${price}` };
+    return { ok: true, message: `Creado: US$ ${result.cost} + margen US$ ${result.margin} = US$ ${result.price}` };
   } catch (err) {
     return fail(err);
   }

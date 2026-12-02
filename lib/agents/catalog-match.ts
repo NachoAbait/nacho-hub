@@ -1,6 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { catalogModelText, DEVICE_TO_CATEGORY, fetchCatalog, normalizeCapacity, normalizeModel, type NexiosCatalogRow } from "@/lib/nexios";
+import { CATEGORY_TO_DEVICE, catalogModelText, DEVICE_TO_CATEGORY, fetchCatalog, normalizeCapacity, normalizeModel, type NexiosCatalogRow } from "@/lib/nexios";
 import type { Category } from "@/lib/types";
+
+/** Margen promedio de los productos activos de esa categoría, para sugerir precio a un modelo nuevo. */
+export function averageMargin(catalog: NexiosCatalogRow[], category: Category): number | null {
+  const device = CATEGORY_TO_DEVICE[category];
+  const margins = catalog.filter((r) => r.device_type === device && r.margin_usd != null).map((r) => r.margin_usd as number);
+  if (!margins.length) return null;
+  return Math.round(margins.reduce((a, b) => a + b, 0) / margins.length);
+}
 
 /** Compartido entre Price Reader (colector) y Price Analyst (decide y aplica). */
 

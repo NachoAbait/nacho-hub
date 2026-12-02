@@ -173,9 +173,12 @@ export async function updateCatalogCost(id: string, costUsd: number): Promise<{ 
   if (error) throw new Error(`NexiOS leer fila: ${error.message}`);
   const margin = row.margin_usd == null ? null : Number(row.margin_usd);
   const priceUsd = margin == null ? row.price_usd : costUsd + margin;
+  // public_visible: true — si llega acá es porque un proveedor lo cotizó hoy, así que vuelve a
+  // mostrarse igual que si estuviera recién creado (decisión de Nacho, 02-12-2026): nunca queda un
+  // producto con costo recién actualizado pero oculto.
   const { error: upErr } = await db
     .from("price_catalog")
-    .update({ cost_usd: costUsd, price_usd: priceUsd, updated_at: new Date().toISOString() })
+    .update({ cost_usd: costUsd, price_usd: priceUsd, public_visible: true, updated_at: new Date().toISOString() })
     .eq("id", id);
   if (upErr) throw new Error(`NexiOS actualizar costo: ${upErr.message}`);
   return { priceUsd: priceUsd == null ? null : Number(priceUsd) };

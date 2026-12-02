@@ -1,9 +1,14 @@
 import type { AgentModule } from "@/lib/agents/runtime";
-import { getSetting } from "@/lib/agents/runtime";
-import { applyCost, entryKey, loadCatalogIndex, matchCatalog } from "@/lib/agents/catalog-match";
+import { applyCost, averageMargin, entryKey, loadCatalogIndex, matchCatalog } from "@/lib/agents/catalog-match";
+import { createCatalogRow } from "@/lib/agents/catalog-create";
+import { syncProductsFromNexios } from "@/lib/designer/sync";
 import { confirmAllUpdates } from "@/lib/price-review";
-import { CATEGORY_TO_DEVICE, catalogModelText, DEVICE_TO_CATEGORY, fetchCatalog, nexios, nexiosAvailable, type NexiosCatalogRow } from "@/lib/nexios";
+import { catalogModelText, DEVICE_TO_CATEGORY, fetchCatalog, nexios, nexiosAvailable, type NexiosCatalogRow } from "@/lib/nexios";
 import { CATEGORY_LABEL, type Category } from "@/lib/types";
+
+/** Reexportado para no tocar los imports existentes (app/actions.ts) — la definición vive en
+ * catalog-match.ts, un módulo "de abajo" que catalog-create.ts también puede importar sin ciclos. */
+export { averageMargin };
 
 export interface PendingNewModel {
   id: string;
@@ -49,33 +54,24 @@ const DIAS_SIN_COTIZAR = 1;
 /** Qué porción del catálogo visible puede ocultar UNA corrida sin que Nacho lo confirme. */
 const TOPE_OCULTAR = 0.25;
 
-/** Margen promedio de los productos activos de esa categoría, para sugerir precio a un modelo nuevo. */
-export function averageMargin(catalog: NexiosCatalogRow[], category: Category): number | null {
-  const device = CATEGORY_TO_DEVICE[category];
-  const margins = catalog.filter((r) => r.device_type === device && r.margin_usd != null).map((r) => r.margin_usd as number);
-  if (!margins.length) return null;
-  return Math.round(margins.reduce((a, b) => a + b, 0) / margins.length);
-}
-
 /**
  * Catalog Manager (Bruno): lo que NO es comparar precios de lo que ya está en el catálogo (eso es
- * Martín). Tres trabajos:
+ * Martín). Desde el 02-12-2026, por decisión de Nacho, el catálogo tiene que reflejar SOLO lo que
+ * se cotizó, sin pedirle nada a él — las tres reglas son simples y todas automáticas:
+ * - Precio nuevo de algo que ya existe y está visible → se actualiza el costo (punto 0).
+ * - Precio nuevo de algo que ya existe pero estaba oculto → se actualiza el costo Y se vuelve a
+ *   mostrar (showCandidates).
+ * - Precio de algo que no está creado → se da de alta con el margen promedio de su categoría y
+ *   visible desde el primer momento (createCatalogRow). Antes esto era 100% manual (el botón
+ *   "Crear" del panel); ya no.
+ * - Algo visible que nadie cotizó hoy → se oculta (hideCandidates), salvo que el freno
+ *   TOPE_OCULTAR salte (lista parcial sospechosa: ahí sí queda pendiente de confirmar, única
+ *   excepción a "todo automático").
  * 0. Aplicar los cambios de costo que Martín dejó pendientes para productos que YA existen en el
- *    catálogo (`status: "detected"`) — desde el 19-11-2026, por decisión de Nacho, esto NUNCA pide
- *    aprobación: sea para arriba o para abajo, chico o grande, con poca confianza o sin costo
- *    previo para comparar. `needsReview` (catalog-match.ts) sigue calculando esa heurística solo
- *    para que el informe de Martín rotule "recomendado" vs "mirá con cuidado" — ya no bloquea nada.
- * 1. Ve qué modelos nuevos detectó Martín (cotizados por un proveedor, sin match en NexiOS) y deja
- *    listo un margen sugerido para crearlos — el alta la confirma Nacho desde el panel, siempre:
- *    esto no cambió, dar de alta un producto sigue siendo 100% manual.
- * 2. Ocultar del catálogo público lo que lleva DIAS_SIN_COTIZAR días sin que ningún proveedor lo
- *    cotice (sin stock), y volver a mostrarlo apenas alguien lo cotiza de nuevo. Tres frenos para
- *    que una lista parcial no vacíe la tienda: la categoría tiene que estar cotizada hoy, la
- *    entrada tiene que llevar la ventana entera sin cotizaciones, y ninguna corrida oculta más de
- *    TOPE_OCULTAR del catálogo visible sin confirmación (ese freno queda igual, es aparte del punto
- *    0: ocultar/mostrar por stock es una decisión distinta a ajustar un costo). Según
- *    hub_settings.catalog_manager_auto (switch en el propio panel): si está en automático lo aplica
- *    directo; si no, lo deja en el panel para que Nacho confirme cada cambio uno por uno.
+ *    catálogo (`status: "detected"`) — desde el 19-11-2026, esto NUNCA pide aprobación: sea para
+ *    arriba o para abajo, chico o grande, con poca confianza o sin costo previo para comparar.
+ *    `needsReview` (catalog-match.ts) sigue calculando esa heurística solo para que el informe de
+ *    Martín rotule "recomendado" vs "mirá con cuidado" — ya no bloquea nada.
  */
 export const catalogManager: AgentModule = {
   id: "catalog-manager",
@@ -91,7 +87,6 @@ export const catalogManager: AgentModule = {
     // "Aplicar todo lo recomendado" del panel de Martín, para no duplicar la lógica de aplicar costo.
     const priceAutoApply = await confirmAllUpdates(ctx.db, ctx.today);
 
-    const auto = await getSetting<boolean>(ctx.db, "catalog_manager_auto", false);
     // onlyVisible: false — Bruno tiene que VER lo que ya está oculto para poder decidir mostrarlo de
     // nuevo; con el default (solo visibles) un producto oculto nunca entraba a showCandidates.
     const catalog = (await fetchCatalog({ onlyVisible: false })) ?? [];
@@ -150,53 +145,46 @@ export const catalogManager: AgentModule = {
       });
     }
 
-    let applied = { shown: 0, hidden: 0 };
-    let pendingVisibility: PendingVisibility[] = [];
+    // Mostrar y crear son SIEMPRE automáticos desde el 02-12-2026 (decisión de Nacho: el catálogo
+    // tiene que reflejar lo que cotizaron los proveedores, sin esperar un click). Ocultar también lo
+    // es, salvo que el freno de abajo salte: ahí sí es mejor que una lista parcial de un proveedor
+    // vacíe la tienda sola.
+    const applied = { shown: 0, hidden: 0 };
 
-    // Freno de mano: ninguna corrida oculta de una vez más de TOPE_OCULTAR del catálogo visible,
-    // ni en automático. Mostrar de más es un precio mal puesto; ocultar de más es una tienda vacía.
+    if (showCandidates.length) {
+      await nexios()!.from("price_catalog").update({ public_visible: true, updated_at: new Date().toISOString() }).in("id", showCandidates.map((r) => r.id));
+      applied.shown = showCandidates.length;
+    }
+
+    // Freno de mano: ninguna corrida oculta de una vez más de TOPE_OCULTAR del catálogo visible.
+    // Mostrar de más es un precio mal puesto; ocultar de más es una tienda vacía.
     const visibles = tracked.filter((r) => r.public_visible).length;
     const tope = Math.max(3, Math.ceil(visibles * TOPE_OCULTAR));
     const frenado = hideCandidates.length > tope;
 
-    if (auto) {
-      if (showCandidates.length) await nexios()!.from("price_catalog").update({ public_visible: true, updated_at: new Date().toISOString() }).in("id", showCandidates.map((r) => r.id));
-      if (hideCandidates.length && !frenado) await nexios()!.from("price_catalog").update({ public_visible: false, updated_at: new Date().toISOString() }).in("id", hideCandidates.map((r) => r.id));
-      applied = { shown: showCandidates.length, hidden: frenado ? 0 : hideCandidates.length };
-    }
-    if (!auto || frenado) {
-      // Con el freno puesto en automático los "mostrar" ya se aplicaron: queda confirmar los ocultar.
-      const paraMostrar: NexiosCatalogRow[] = auto ? [] : showCandidates;
-      const showInfos = paraMostrar.map((r) => ({
-        r,
-        info: quoteInfoByKey.get(entryKey(DEVICE_TO_CATEGORY[r.device_type]!, catalogModelText(r), r.capacity)),
-      }));
-      const showSupplierIds = [...new Set(showInfos.map((x) => x.info?.supplierId).filter((v): v is string => !!v))];
-      const showSupplierNames = new Map<string, string>();
-      if (showSupplierIds.length) {
-        const { data: sup } = await ctx.db.from("suppliers").select("id, name, phone").in("id", showSupplierIds);
-        for (const s of sup ?? []) showSupplierNames.set(s.id, s.name ?? s.phone);
-      }
-      pendingVisibility = [
-        ...showInfos.map(({ r, info }): PendingVisibility => ({
-          id: r.id, action: "show", category: DEVICE_TO_CATEGORY[r.device_type], model: catalogModelText(r), capacity: r.capacity,
-          cost: info?.cost ?? null, supplierName: info?.supplierId ? showSupplierNames.get(info.supplierId) ?? null : null,
-        })),
-        ...hideCandidates.map((r): PendingVisibility => ({ id: r.id, action: "hide", category: DEVICE_TO_CATEGORY[r.device_type], model: catalogModelText(r), capacity: r.capacity, cost: null, supplierName: null })),
-      ];
+    if (hideCandidates.length && !frenado) {
+      await nexios()!.from("price_catalog").update({ public_visible: false, updated_at: new Date().toISOString() }).in("id", hideCandidates.map((r) => r.id));
+      applied.hidden = hideCandidates.length;
     }
 
-    // Modelos nuevos que Martín dejó pendientes (sin match en el catálogo), con margen sugerido.
-    // Esto SIEMPRE pasa por tu click, automático o no: crear un producto es una decisión más grande
-    // que ocultar/mostrar uno que ya existe.
+    let pendingVisibility: PendingVisibility[] = [];
+    if (frenado) {
+      pendingVisibility = hideCandidates.map((r): PendingVisibility => ({
+        id: r.id, action: "hide", category: DEVICE_TO_CATEGORY[r.device_type], model: catalogModelText(r), capacity: r.capacity, cost: null, supplierName: null,
+      }));
+    }
+
+    // Modelos nuevos que Martín dejó pendientes (sin match en el catálogo): también se dan de alta
+    // solos, con el margen promedio de su categoría, visibles desde que se crean (misma decisión del
+    // 02-12-2026 — antes esto era 100% manual, ver createCatalogRow).
     const { data: pending } = await ctx.db
       .from("price_updates")
-      .select("id, category, model, capacity, chip, cellular, inches, screen_mm, edition, detected_cost_usd, supplier_id")
+      .select("id, category, model, capacity, chip, cellular, inches, screen_mm, edition, ram_gb, detected_cost_usd, supplier_id")
       .eq("status", "new_model")
       .eq("review_status", "pending")
       .returns<{
         id: string; category: Category; model: string; capacity: string | null;
-        chip: string | null; cellular: boolean; inches: number | null; screen_mm: number | null; edition: string | null;
+        chip: string | null; cellular: boolean; inches: number | null; screen_mm: number | null; edition: string | null; ram_gb: number | null;
         detected_cost_usd: number; supplier_id: string | null;
       }[]>();
 
@@ -214,6 +202,8 @@ export const catalogManager: AgentModule = {
     for (const p of pending ?? []) {
       const entry = matchCatalog(catalogIndex, p.category, p.model, p.capacity, p.chip, p.inches, p.cellular, null, p.screen_mm, p.edition);
       if (entry) {
+        // applyCost → updateCatalogCost ya deja el producto visible (ver lib/nexios.ts): si existía
+        // oculto, la cotización de hoy también lo vuelve a mostrar.
         await applyCost(ctx.db, entry, Number(p.detected_cost_usd));
         await ctx.db
           .from("price_updates")
@@ -225,28 +215,32 @@ export const catalogManager: AgentModule = {
       }
     }
 
-    const supplierIds = [...new Set(stillPending.map((p) => p.supplier_id).filter((v): v is string => !!v))];
-    const supplierNames = new Map<string, string>();
-    if (supplierIds.length) {
-      const { data: sup } = await ctx.db.from("suppliers").select("id, name, phone").in("id", supplierIds);
-      for (const s of sup ?? []) supplierNames.set(s.id, s.name ?? s.phone);
+    // Alta automática: cada pendiente que sigue sin match se crea con el margen promedio de su
+    // categoría y visible de una (createCatalogRow, compartida con el botón "Crear" manual del
+    // panel, por si una fila falla acá y hay que reintentarla a mano).
+    const created: { label: string; cost: number; margin: number; price: number }[] = [];
+    const createFailed: PendingNewModel[] = [];
+    for (const p of stillPending) {
+      const result = await createCatalogRow(ctx.db, p);
+      if (result.ok) {
+        created.push({
+          label: `${CATEGORY_LABEL[p.category]}: ${result.model}${p.capacity ? " " + p.capacity : ""}`,
+          cost: result.cost, margin: result.margin, price: result.price,
+        });
+      } else {
+        createFailed.push({
+          id: p.id, category: p.category, model: p.model, capacity: p.capacity,
+          chip: p.chip, cellular: p.cellular, inches: p.inches, screenMm: p.screen_mm, edition: p.edition,
+          detectedCostUsd: Number(p.detected_cost_usd),
+          supplierName: null, suggestedMargin: null, suggestedPrice: null, confirmed: false,
+        });
+        ctx.log(`no pude crear "${p.model}" ${p.capacity ?? ""}: ${result.error}`);
+      }
     }
-
-    const newModels: PendingNewModel[] = stillPending.map((p) => {
-      const margin = averageMargin(catalog, p.category);
-      const cost = Number(p.detected_cost_usd);
-      return {
-        id: p.id, category: p.category, model: p.model, capacity: p.capacity,
-        chip: p.chip, cellular: p.cellular, inches: p.inches, screenMm: p.screen_mm, edition: p.edition,
-        detectedCostUsd: cost,
-        supplierName: p.supplier_id ? supplierNames.get(p.supplier_id) ?? null : null,
-        suggestedMargin: margin, suggestedPrice: margin == null ? null : cost + margin,
-        confirmed: false,
-      };
-    });
+    if (created.length) await syncProductsFromNexios(ctx.db);
 
     // Nombre legible de una fila de NexiOS para el detalle debajo de cada conteo (ocultados/
-    // mostrados/pendientes): sin esto el informe solo decía "oculté 3" sin decir cuáles 3.
+    // mostrados/fallidos): sin esto el informe solo decía "oculté 3" sin decir cuáles 3.
     const fmtRow = (r: NexiosCatalogRow) => {
       const cat = DEVICE_TO_CATEGORY[r.device_type];
       return `${cat ? CATEGORY_LABEL[cat] + ": " : ""}${catalogModelText(r)}${r.capacity ? " " + r.capacity : ""}`;
@@ -259,66 +253,55 @@ export const catalogManager: AgentModule = {
     if (reconciled) {
       lines.push("", `${reconciled} "modelo${reconciled === 1 ? "" : "s"} nuevo${reconciled === 1 ? "" : "s"}" que quedaron pendientes de otro día ya estaban en el catálogo (los diste de alta por otro lado): les apliqué el costo de hoy y los saqué de la lista.`);
     }
-    lines.push("", `Modo: ${auto ? "automático" : "manual, esperando tu confirmación"}.`);
-    if (auto) {
-      if (applied.shown) {
-        lines.push(`Volvieron a mostrarse ${applied.shown} (un proveedor los cotizó de nuevo hoy):`);
-        for (const r of showCandidates) lines.push(`- ${fmtRow(r)}`);
-      } else {
-        lines.push("Nadie volvió a tener stock de algo que estaba oculto.");
-      }
-      if (ctx.trigger !== "ingest") {
-        if (frenado) {
-          lines.push("", `**No oculté nada.** La corrida quería ocultar ${hideCandidates.length} de los ${visibles} productos visibles y el tope sin confirmación es ${tope}: cuando pasa eso casi siempre es una lista parcial, no una tienda sin stock. Te los dejé en el panel para confirmar uno por uno:`);
-          for (const r of hideCandidates) lines.push(`- ${fmtRow(r)}`);
-        } else if (applied.hidden) {
-          lines.push("", `Oculté ${applied.hidden} del catálogo público: nadie los cotizó en los últimos ${DIAS_SIN_COTIZAR} días:`);
-          for (const r of hideCandidates) lines.push(`- ${fmtRow(r)}`);
-        } else {
-          lines.push(`Todo lo que está visible lo cotizó alguien hace menos de ${DIAS_SIN_COTIZAR} días.`);
-        }
-      }
-    } else if (pendingVisibility.length) {
-      lines.push(`Hay ${pendingVisibility.length} cambios de visibilidad esperando que los confirmes uno por uno en mi panel:`);
-      if (showCandidates.length) {
-        lines.push(`- Volver a mostrar (${showCandidates.length}):`);
-        for (const r of showCandidates) lines.push(`  - ${fmtRow(r)}`);
-      }
-      if (hideCandidates.length) {
-        lines.push(`- Ocultar (${hideCandidates.length}):`);
-        for (const r of hideCandidates) lines.push(`  - ${fmtRow(r)}`);
-      }
-    } else {
-      lines.push("Nada para mostrar u ocultar por ahora.");
+    if (applied.shown) {
+      lines.push("", `Volvieron a mostrarse ${applied.shown} (un proveedor los cotizó de nuevo hoy):`);
+      for (const r of showCandidates) lines.push(`- ${fmtRow(r)}`);
     }
-    if (newModels.length) {
-      lines.push("", "## Modelos nuevos esperando que los crees");
-      for (const m of newModels) {
-        const detail = [m.chip, m.cellular ? "+Cell" : null, m.inches ? `${m.inches}"` : null, m.screenMm ? `${m.screenMm}mm` : null, m.edition].filter(Boolean).join(" ");
-        lines.push(`- **${CATEGORY_LABEL[m.category]}: ${m.model}${detail ? " " + detail : ""}${m.capacity ? " " + m.capacity : ""}** — costo US$ ${m.detectedCostUsd} de ${m.supplierName ?? "proveedor"}${m.suggestedPrice != null ? `, precio sugerido US$ ${m.suggestedPrice} (margen US$ ${m.suggestedMargin})` : ""}`);
+    if (ctx.trigger !== "ingest") {
+      if (frenado) {
+        lines.push("", `**No oculté nada.** La corrida quería ocultar ${hideCandidates.length} de los ${visibles} productos visibles y el tope sin confirmación es ${tope}: cuando pasa eso casi siempre es una lista parcial, no una tienda sin stock. Te los dejé en el panel para confirmar uno por uno:`);
+        for (const r of hideCandidates) lines.push(`- ${fmtRow(r)}`);
+      } else if (applied.hidden) {
+        lines.push("", `Oculté ${applied.hidden} del catálogo público: nadie los cotizó hoy:`);
+        for (const r of hideCandidates) lines.push(`- ${fmtRow(r)}`);
       }
+    }
+    if (created.length) {
+      lines.push("", "## Modelos nuevos dados de alta");
+      for (const c of created) lines.push(`- **${c.label}** — costo US$ ${c.cost} + margen US$ ${c.margin} = US$ ${c.price}, visible ya.`);
+    }
+    if (createFailed.length) {
+      lines.push("", "## No pude dar de alta solo (revisá a mano)");
+      for (const m of createFailed) {
+        const detail = [m.chip, m.cellular ? "+Cell" : null, m.inches ? `${m.inches}"` : null, m.screenMm ? `${m.screenMm}mm` : null, m.edition].filter(Boolean).join(" ");
+        lines.push(`- **${CATEGORY_LABEL[m.category]}: ${m.model}${detail ? " " + detail : ""}${m.capacity ? " " + m.capacity : ""}** — costo US$ ${m.detectedCostUsd}`);
+      }
+    }
+    if (!applied.shown && !applied.hidden && !frenado && !created.length && !createFailed.length && !reconciled) {
+      lines.push("", "Nada para hacer: el catálogo ya refleja lo que cotizaron hoy.");
     }
     lines.push("", "## Para hoy");
-    if (pendingVisibility.length) lines.push(`- Confirmá los ${pendingVisibility.length} cambios de visibilidad pendientes.`);
-    if (newModels.length) lines.push(`- Revisá los ${newModels.length} modelos nuevos y creá los que correspondan.`);
-    if (auto && !applied.shown && !applied.hidden && !newModels.length) lines.push("- Nada para hacer: el catálogo ya refleja lo que cotizaron hoy.");
-    if (!auto && !pendingVisibility.length && !newModels.length) lines.push("- Nada para hacer: el catálogo ya refleja lo que cotizaron hoy.");
+    if (frenado) lines.push(`- Confirmá los ${hideCandidates.length} que quería ocultar y frené.`);
+    if (createFailed.length) lines.push(`- Dale "Crear" a mano a los ${createFailed.length} que no pude dar de alta solo.`);
+    if (!frenado && !createFailed.length) lines.push("- Nada para hacer: quedó todo aplicado solo.");
 
     const summaryParts: string[] = [];
     if (priceAutoApply.applied) summaryParts.push(`${priceAutoApply.applied} costos aplicados solo`);
     if (reconciled) summaryParts.push(`${reconciled} "nuevos" resueltos (ya estaban)`);
-    if (auto) {
-      if (applied.hidden) summaryParts.push(`${applied.hidden} ocultados`);
-      if (applied.shown) summaryParts.push(`${applied.shown} mostrados`);
-    }
+    if (applied.shown) summaryParts.push(`${applied.shown} mostrados`);
+    if (applied.hidden) summaryParts.push(`${applied.hidden} ocultados`);
+    if (created.length) summaryParts.push(`${created.length} dados de alta`);
     if (frenado) summaryParts.push(`freno: ${hideCandidates.length} para ocultar esperando confirmación`);
-    else if (!auto && pendingVisibility.length) summaryParts.push(`${pendingVisibility.length} cambios esperando confirmación`);
-    if (newModels.length) summaryParts.push(`${newModels.length} nuevos esperando`);
+    if (createFailed.length) summaryParts.push(`${createFailed.length} sin poder crear solo`);
 
     return {
       markdown: lines.join("\n"),
       summary: summaryParts.length ? summaryParts.join(" · ") : "sin cambios",
-      data: { auto, hidden: applied.hidden, shown: applied.shown, frenado, tope, visibles, pendingVisibility, newModels, reconciled, priceAutoApplied: priceAutoApply.applied, priceAutoAppliedCategories: priceAutoApply.categories },
+      data: {
+        hidden: applied.hidden, shown: applied.shown, frenado, tope, visibles, pendingVisibility,
+        newModels: createFailed, created, reconciled,
+        priceAutoApplied: priceAutoApply.applied, priceAutoAppliedCategories: priceAutoApply.categories,
+      },
     };
   },
 };
