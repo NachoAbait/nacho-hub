@@ -1,6 +1,6 @@
 import type { AgentModule } from "@/lib/agents/runtime";
 import { getSetting } from "@/lib/agents/runtime";
-import { entryKey } from "@/lib/agents/catalog-match";
+import { applyCost, entryKey, loadCatalogIndex, matchCatalog } from "@/lib/agents/catalog-match";
 import { confirmAllUpdates } from "@/lib/price-review";
 import { CATEGORY_TO_DEVICE, catalogModelText, DEVICE_TO_CATEGORY, fetchCatalog, nexios, nexiosAvailable, type NexiosCatalogRow } from "@/lib/nexios";
 import { CATEGORY_LABEL, type Category } from "@/lib/types";
@@ -200,14 +200,39 @@ export const catalogManager: AgentModule = {
         detected_cost_usd: number; supplier_id: string | null;
       }[]>();
 
-    const supplierIds = [...new Set((pending ?? []).map((p) => p.supplier_id).filter((v): v is string => !!v))];
+    // "Modelo nuevo" es una foto del día que Martín lo vio por primera vez: si Nacho lo terminó
+    // dando de alta por otro lado (o lo creó a mano en NexiOS) sin pasar por el botón "Crear" de
+    // ESTA fila puntual, nada volvía a mirarla — quedaba pidiendo crear algo que ya existe para
+    // siempre (así aparecieron, entre otros, el iPhone 17e 256GB, AirPods Max y la PS5 1TB Física:
+    // los tres ya estaban en el catálogo, con una fila vieja de price_updates sin cerrar). Antes de
+    // mostrar la lista, la volvemos a buscar contra el catálogo ACTUAL: si ahora sí machea, se
+    // resuelve sola — mismo trato que un precio de un producto existente (costo aplicado directo,
+    // sin preguntar) — y desaparece del panel en vez de seguir pidiendo que la crees de nuevo.
+    const catalogIndex = await loadCatalogIndex(ctx.db);
+    const stillPending: NonNullable<typeof pending> = [];
+    let reconciled = 0;
+    for (const p of pending ?? []) {
+      const entry = matchCatalog(catalogIndex, p.category, p.model, p.capacity, p.chip, p.inches, p.cellular, null, p.screen_mm, p.edition);
+      if (entry) {
+        await applyCost(ctx.db, entry, Number(p.detected_cost_usd));
+        await ctx.db
+          .from("price_updates")
+          .update({ hub_product_id: entry.hub_id, nexios_catalog_id: entry.nexios_id, status: "unchanged", review_status: "auto" })
+          .eq("id", p.id);
+        reconciled++;
+      } else {
+        stillPending.push(p);
+      }
+    }
+
+    const supplierIds = [...new Set(stillPending.map((p) => p.supplier_id).filter((v): v is string => !!v))];
     const supplierNames = new Map<string, string>();
     if (supplierIds.length) {
       const { data: sup } = await ctx.db.from("suppliers").select("id, name, phone").in("id", supplierIds);
       for (const s of sup ?? []) supplierNames.set(s.id, s.name ?? s.phone);
     }
 
-    const newModels: PendingNewModel[] = (pending ?? []).map((p) => {
+    const newModels: PendingNewModel[] = stillPending.map((p) => {
       const margin = averageMargin(catalog, p.category);
       const cost = Number(p.detected_cost_usd);
       return {
@@ -230,6 +255,9 @@ export const catalogManager: AgentModule = {
     const lines: string[] = ["# Catálogo"];
     if (priceAutoApply.applied) {
       lines.push("", `Apliqué ${priceAutoApply.applied} cambio${priceAutoApply.applied === 1 ? "" : "s"} de costo directo, sin esperar tu aprobación (${priceAutoApply.categories.join(", ")}).`);
+    }
+    if (reconciled) {
+      lines.push("", `${reconciled} "modelo${reconciled === 1 ? "" : "s"} nuevo${reconciled === 1 ? "" : "s"}" que quedaron pendientes de otro día ya estaban en el catálogo (los diste de alta por otro lado): les apliqué el costo de hoy y los saqué de la lista.`);
     }
     lines.push("", `Modo: ${auto ? "automático" : "manual, esperando tu confirmación"}.`);
     if (auto) {
@@ -278,6 +306,7 @@ export const catalogManager: AgentModule = {
 
     const summaryParts: string[] = [];
     if (priceAutoApply.applied) summaryParts.push(`${priceAutoApply.applied} costos aplicados solo`);
+    if (reconciled) summaryParts.push(`${reconciled} "nuevos" resueltos (ya estaban)`);
     if (auto) {
       if (applied.hidden) summaryParts.push(`${applied.hidden} ocultados`);
       if (applied.shown) summaryParts.push(`${applied.shown} mostrados`);
@@ -289,7 +318,7 @@ export const catalogManager: AgentModule = {
     return {
       markdown: lines.join("\n"),
       summary: summaryParts.length ? summaryParts.join(" · ") : "sin cambios",
-      data: { auto, hidden: applied.hidden, shown: applied.shown, frenado, tope, visibles, pendingVisibility, newModels, priceAutoApplied: priceAutoApply.applied, priceAutoAppliedCategories: priceAutoApply.categories },
+      data: { auto, hidden: applied.hidden, shown: applied.shown, frenado, tope, visibles, pendingVisibility, newModels, reconciled, priceAutoApplied: priceAutoApply.applied, priceAutoAppliedCategories: priceAutoApply.categories },
     };
   },
 };
