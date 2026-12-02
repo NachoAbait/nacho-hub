@@ -103,6 +103,17 @@ export const catalogManager: AgentModule = {
       .gte("quote_date", desdeISO)
       .lte("quote_date", ctx.today)
       .returns<{ quote_date: string; category: Category; model: string; chip: string | null; cellular: boolean; inches: number | null; screen_mm: number | null; edition: string | null; capacity: string | null; cost_usd: number; supplier_id: string | null }[]>();
+    // price_quotes no siempre tiene fila para todo lo que Martín sí procesó hoy (ver el bug del
+    // 02-12-2026: un Apple Watch Ultra con "+Cell" en el texto pero cellular=false mal detectado no
+    // aparecía acá con la clave correcta, y una lista real de hoy terminaba oculta). price_updates
+    // es más confiable porque ES la comparación que corrió Martín: sumamos sus claves también, nunca
+    // reemplazamos price_quotes por esto.
+    const { data: updatesVentana } = await ctx.db
+      .from("price_updates")
+      .select("created_at, category, model, chip, cellular, inches, screen_mm, edition, capacity, detected_cost_usd, supplier_id")
+      .gte("created_at", `${desdeISO}T00:00:00-03:00`)
+      .returns<{ created_at: string; category: Category; model: string; chip: string | null; cellular: boolean; inches: number | null; screen_mm: number | null; edition: string | null; capacity: string | null; detected_cost_usd: number; supplier_id: string | null }[]>();
+
     // Más barata por producto, con quién la cotizó: para "volvió a aparecer" le podemos decir a
     // Nacho a qué precio y de quién, no solo que "alguien lo cotizó de nuevo".
     const quoteInfoByKey = new Map<string, { cost: number; supplierId: string | null }>();
@@ -118,6 +129,15 @@ export const catalogManager: AgentModule = {
       const prev = quoteInfoByKey.get(key);
       if (!prev || q.cost_usd < prev.cost) quoteInfoByKey.set(key, { cost: q.cost_usd, supplierId: q.supplier_id });
     }
+    for (const u of updatesVentana ?? []) {
+      const key = entryKey(u.category, u.model, u.capacity, u.chip, u.inches, u.cellular, u.screen_mm, u.edition);
+      cotizadoEnVentana.add(key);
+      if (u.created_at.slice(0, 10) !== ctx.today) continue;
+      categoriasDeHoy.add(u.category);
+      const cost = Number(u.detected_cost_usd);
+      const prev = quoteInfoByKey.get(key);
+      if (!prev || cost < prev.cost) quoteInfoByKey.set(key, { cost, supplierId: u.supplier_id });
+    }
     const quotedKeys = new Set(quoteInfoByKey.keys());
 
     // Nunca tocamos accesorios (device_type "accessory"): Lucas no cotiza eso, no hay forma de saber si hay stock.
@@ -128,10 +148,16 @@ export const catalogManager: AgentModule = {
 
     // Candidatos a ocultar: solo en la corrida de cron, no en cada mensaje (si corriera en cada
     // "ingest" ocultaría productos a los que todavía no les llegó el turno en la difusión).
+    //
+    // SIN excepción para "recién cargado": hasta el 02-12-2026 un producto recién creado tenía un
+    // día de gracia antes de poder ocultarse, pensado para el caso normal (se crea porque alguien
+    // lo cotizó HOY). Pero createCatalogRow también da de alta modelos que quedaron pendientes de
+    // hace días con el costo de esa cotización vieja (ver reconciliación más abajo) — y ahí la
+    // gracia era al revés: dejaba un día entero mostrando como disponible algo que en realidad no
+    // cotizó nadie hoy. Regla de Nacho: "lo que no nos envían en el día no tiene que estar visible,
+    // significa que no lo puedo conseguir" — sin excepciones, ni para lo recién creado.
     let hideCandidates: NexiosCatalogRow[] = [];
     if (ctx.trigger !== "ingest") {
-      const recienCargado = (fecha: string) =>
-        (Date.now() - new Date(fecha).getTime()) / 86_400_000 < DIAS_SIN_COTIZAR;
       hideCandidates = tracked.filter((r) => {
         if (!r.public_visible) return false;
         const cat = DEVICE_TO_CATEGORY[r.device_type]!;
@@ -139,8 +165,6 @@ export const catalogManager: AgentModule = {
         // cotizado iPhones no significa que no haya PlayStation ni AirPods.
         if (!categoriasDeHoy.has(cat)) return false;
         if (cotizadoEnVentana.has(entryKey(cat, catalogModelText(r), r.capacity))) return false;
-        // Recién cargado: todavía no tuvo una ventana entera para que alguien lo cotice.
-        if (recienCargado(r.created_at)) return false;
         return true;
       });
     }

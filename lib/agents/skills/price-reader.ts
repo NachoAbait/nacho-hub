@@ -28,12 +28,19 @@ con el precio en "u$s", "USD", "$" o sin símbolo, con separadores de miles con 
    campo (reglas 5 y 6). La app donde se cargan los productos (NexiOS) guarda esos datos en atributos separados del
    nombre, así que si quedan pegados al modelo un producto nuevo se crea con el nombre sucio y sin esos atributos.
 4. Conectividad celular (+Cell / eSIM): un proveedor puede escribirla "+ Cell", "+Cell", "Cellular", "GPS + Cellular",
-   "con eSIM" o "4G". Es un campo propio, aparte del modelo: cellular true si lo menciona, false si no.
+   "con eSIM" o "4G". Es un campo propio, APARTE del modelo — "Cell"/"Cellular" nunca va pegado al texto del modelo,
+   ni siquiera cuando vos sepas que ese modelo siempre la tiene (ver la excepción de Apple Watch Ultra, abajo): ese
+   dato vive solo en el campo cellular. cellular true si el proveedor lo menciona, false si no.
    SOLO existe como producto distinto para iPad y Apple Watch (ahí sí es un producto FÍSICAMENTE DISTINTO del
    WiFi-only, nunca el mismo, aunque todo lo demás sea igual). Para iPhone y Samsung, cellular es SIEMPRE false,
    aunque el proveedor escriba "ESIM" o "eSIM" al lado: todos los celulares ya traen conectividad celular de
    fábrica, mencionarlo no es un producto aparte. Si ves "iPhone 17 Pro Max ESIM" es el mismo "iPhone 17 Pro Max"
    de siempre, no un modelo nuevo — no lo separes ni lo marques cellular true.
+   EXCEPCIÓN donde SÍ podés completarlo aunque el proveedor no lo diga (mismo espíritu que la excepción del iPad
+   A16 en la regla 6): el Apple Watch Ultra, de cualquier generación, viene SIEMPRE con celular — Apple no fabrica
+   una Ultra sin esa conectividad, así que si el proveedor pone "Watch Ultra 3 49mm" o "Ultra 4 49mm" sin mencionar
+   Cell en ningún lado, poné cellular true igual (no es inventar, es el único valor posible para ese modelo). El
+   resto de los Apple Watch (SE, Series) sí dependen de que el proveedor lo aclare.
 5. Chip: el procesador si el proveedor lo menciona (M4, M5, M5 Pro, M5 Max, A18, A18 Pro…), SIEMPRE separado del
    modelo. Si no lo menciona, null. Es un campo propio porque cada proveedor lo escribe en un lugar distinto de la
    línea (antes o después del tamaño), y si quedara pegado al modelo el mismo producto parece dos productos
@@ -82,9 +89,10 @@ con el precio en "u$s", "USD", "$" o sin símbolo, con separadores de miles con 
   cellular false, inches 11 (por la excepción de la regla 6: el A16 es siempre de 11"), capacity "128GB".
 - "AIR M4 + CELL 11” 128GB · U$ 785" (iPad) → model "iPad Air", chip "M4", cellular true, inches 11, capacity
   "128GB" — PRODUCTO DISTINTO de "AIR M4 11” 128GB" (sin +Cell, cellular false), aunque todo lo demás sea igual.
-- "Ultra 4 49mm + Cell" (Apple Watch, acá no hay pulgadas ni capacidad) → model "Apple Watch Ultra 4", chip null,
-  cellular true, inches null, screen_mm 49, capacity null — también producto distinto de "Apple Watch Ultra 4" 49mm
-  sin +Cell (mismo model y screen_mm, pero cellular false).
+- "Ultra 4 49mm + Cell" o directamente "Ultra 4 49mm" sin mencionar Cell (Apple Watch, acá no hay pulgadas ni
+  capacidad) → model "Apple Watch Ultra 4", chip null, cellular true SIEMPRE (excepción de la regla 4: la Ultra no
+  existe sin celular), inches null, screen_mm 49, capacity null. Ojo: "Cell" nunca va pegado al modelo — queda
+  "Apple Watch Ultra 4", nunca "Apple Watch Ultra 4 Cell".
 - "📱S25 ULTRA 12 + 256GB. u$ 825" (Samsung; el "12" es RAM, no parte del modelo) → model "Galaxy S25 Ultra",
   chip null, cellular false, inches null, capacity "256GB", ram_gb 12.
 
