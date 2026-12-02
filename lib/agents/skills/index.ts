@@ -6,6 +6,7 @@ import { PRICE_READER } from "./price-reader";
 import { MARKET_WATCHER } from "./market-watcher";
 import { COMPETITOR_SCRAPER } from "./competitor-scraper";
 import { REEL_SCOUT } from "./reel-scout";
+import { ADS_SCOUT } from "./ads-scout";
 import { SOCIAL_COLLECTOR } from "./social-collector";
 import { PRICE_ANALYST } from "./price-analyst";
 import { CONTENT_ANALYST } from "./content-analyst";
@@ -48,6 +49,7 @@ const SKILLS: Record<string, string> = {
   "market-watcher": MARKET_WATCHER,
   "competitor-scraper": COMPETITOR_SCRAPER,
   "reel-scout": REEL_SCOUT,
+  "ads-scout": ADS_SCOUT,
   "social-collector": SOCIAL_COLLECTOR,
   "price-analyst": PRICE_ANALYST,
   "content-analyst": CONTENT_ANALYST,

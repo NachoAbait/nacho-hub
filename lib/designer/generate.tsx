@@ -184,7 +184,7 @@ export async function generateAllBanners(only?: Category[]): Promise<GenerateAll
   return out;
 }
 
-function selfOrigin(): string {
+export function selfOrigin(): string {
   // OJO: VERCEL_URL es la URL propia de ESTE deployment puntual (el hash), y Vercel la protege con
   // su propio gate ("Deployment Protection") aunque sea producción — llamarse a uno mismo por ahí
   // devuelve 401 "Protected deployment" (confirmado en vivo el 30-11-2026). El dominio de

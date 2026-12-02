@@ -84,6 +84,45 @@ export async function askText(opts: AskOptions): Promise<string> {
     .trim();
 }
 
+export interface ImageInput {
+  base64: string;
+  mediaType: "image/png" | "image/jpeg" | "image/webp";
+}
+
+/** Salida estructurada validada con un esquema Zod, a partir de una o más imágenes (vision). */
+export async function askJsonWithImages<T>(opts: AskOptions & { schema: ZodType<T>; images: ImageInput[] }): Promise<T> {
+  const c = getClient();
+  const t0 = Date.now();
+  const content: Anthropic.ContentBlockParam[] = [
+    ...opts.images.map(
+      (img): Anthropic.ImageBlockParam => ({
+        type: "image",
+        source: { type: "base64", media_type: img.mediaType, data: img.base64 },
+      }),
+    ),
+    { type: "text", text: opts.prompt },
+  ];
+  const res = await c.messages.parse({
+    model: MODELS[opts.role ?? "analyst"],
+    max_tokens: opts.maxTokens ?? 1500,
+    system: [{ type: "text", text: opts.system, cache_control: { type: "ephemeral" } }],
+    messages: [{ role: "user", content }],
+    output_config: { effort: opts.effort ?? "medium", format: zodOutputFormat(opts.schema) },
+  });
+  const usage: ClaudeUsage = {
+    model: res.model,
+    input_tokens: res.usage.input_tokens,
+    output_tokens: res.usage.output_tokens,
+    cache_read_input_tokens: res.usage.cache_read_input_tokens ?? 0,
+    ms: Date.now() - t0,
+  };
+  log(opts.agent, usage);
+  opts.usage?.push(usage);
+  if (res.stop_reason === "refusal") throw new Error(`Claude rechazó la tarea de ${opts.agent}`);
+  if (!res.parsed_output) throw new Error(`Claude no devolvió JSON válido para ${opts.agent}`);
+  return res.parsed_output;
+}
+
 /** Salida estructurada validada con un esquema Zod. */
 export async function askJson<T>(opts: AskOptions & { schema: ZodType<T> }): Promise<T> {
   const c = getClient();

@@ -30,6 +30,7 @@ import { loadComparisonRows, selectSupplierForProduct as selectSupplierForProduc
 import { computeStockReport, type StockReport } from "@/lib/stock-report";
 import { computePriceHistory, type PriceHistoryResult } from "@/lib/price-history";
 import type { ReelScoutFindings } from "@/lib/agents/reel-scout";
+import type { AdsScoutAd } from "@/lib/agents/ads-scout";
 import { computeMarketReport, type MarketReport } from "@/lib/market-report";
 import { getSetting, latestReport, todayArt } from "@/lib/agents/runtime";
 import { generateAllBanners } from "@/lib/designer/generate";
@@ -380,6 +381,16 @@ export async function loadReelScoutReport(): Promise<{ date: string; findings: R
       todayAction: raw.todayAction ?? "",
     },
   };
+}
+
+export type { AdsScoutAd };
+
+/** Los anuncios que Bianca analizó en su última corrida, ya con la captura y el análisis de cada uno. */
+export async function loadAdsScoutReport(): Promise<{ date: string; ads: AdsScoutAd[] } | null> {
+  const rep = await latestReport(supabaseAdmin(), "ads-scout", "BNB");
+  if (!rep) return null;
+  const raw = (rep.raw_data_json ?? {}) as { ads?: AdsScoutAd[] };
+  return { date: rep.date, ads: raw.ads ?? [] };
 }
 
 export interface Highlight { label: string; value: string }
