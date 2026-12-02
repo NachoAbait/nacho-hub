@@ -5,6 +5,7 @@ import { createOwnerReminder, parseReminderRequest } from "@/lib/agents/owner-re
 import { enqueueOutboxMessage, notifyOwnerOfHandoff } from "@/lib/customer-outbox";
 import { getSetting } from "@/lib/agents/runtime";
 import { supabaseAdmin } from "@/lib/supabase";
+import { isIgnoredSender } from "@/lib/suppliers";
 
 /** sender tal como lo manda el puente (puede traer o no el "9" del celu argentino) vs el número
  * cargado en .env: comparamos solo dígitos para no depender de que coincida el formato exacto. */
@@ -39,6 +40,13 @@ export async function POST(request: Request) {
   const senderName = typeof b.sender_name === "string" ? b.sender_name : null;
 
   try {
+    // Número a ignorar del todo (ver lib/suppliers.ts): el celu personal de un proveedor, donde
+    // Nacho le hace pedidos — no tiene listas de precios que leer ni es un cliente al que
+    // responderle. Ni se guarda, ni se contesta, ni aparece en el panel de conversaciones.
+    if (await isIgnoredSender(supabaseAdmin(), sender)) {
+      return NextResponse.json({ ok: true, ignored: true, reason: "número ignorado" });
+    }
+
     // Nacho pidiéndole un recordatorio a su propio bot ("recordame X a las Y"): se resuelve acá,
     // antes del flujo normal de cliente — ver lib/agents/owner-reminders.ts.
     if (isOwnerPhone(sender)) {

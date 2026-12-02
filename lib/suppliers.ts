@@ -132,6 +132,31 @@ export function senderKind(raw: string | null | undefined): "phone" | "channel" 
   return raw?.includes("@newsletter") ? "channel" : "phone";
 }
 
+/**
+ * Números a ignorar del todo: ni precios, ni bot de clientes, ni panel. Pensado para el celu
+ * PERSONAL de un proveedor (donde Nacho le hace pedidos uno a uno) — no es su canal de difusión, así
+ * que no tiene listas que leer, y tampoco es un cliente, así que no tiene que recibir respuestas del
+ * bot ni aparecer mezclado en el panel de conversaciones. hub_settings.ignored_senders, un número
+ * por línea.
+ */
+export async function isIgnoredSender(db: SupabaseClient, sender: string): Promise<boolean> {
+  const key = phoneKey(sender);
+  if (key.length < 8) return false;
+  const { data } = await db.from("hub_settings").select("value").eq("key", "ignored_senders").maybeSingle<{ value: unknown }>();
+  const list = Array.isArray(data?.value) ? (data.value as { phone?: string }[]) : [];
+  return list.some((n) => phoneKey(n?.phone) === key);
+}
+
+/** Suma un número a la lista de ignorados (o lo deja si ya estaba). */
+export async function addIgnoredSender(db: SupabaseClient, rawPhone: string, label: string | null): Promise<void> {
+  const phone = normalizePhone(rawPhone);
+  const { data } = await db.from("hub_settings").select("value").eq("key", "ignored_senders").maybeSingle<{ value: unknown }>();
+  const list = Array.isArray(data?.value) ? (data.value as { phone: string; label: string | null }[]) : [];
+  const key = phoneKey(phone);
+  if (list.some((n) => phoneKey(n.phone) === key)) return;
+  await db.from("hub_settings").upsert({ key: "ignored_senders", value: [...list, { phone, label }], updated_at: new Date().toISOString() });
+}
+
 /** Registra que vimos este remitente sin aprobar (no toca precios: es solo para que Nacho lo vea y decida). */
 export async function notePendingSender(db: SupabaseClient, raw: string, senderName: string | null, body: string): Promise<void> {
   const kind = senderKind(raw);
