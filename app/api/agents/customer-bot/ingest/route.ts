@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { isAuthorized } from "@/lib/auth";
-import { answerCustomerMessage } from "@/lib/agents/customer-bot";
+import { answerCustomerMessage, recordIncomingOnly } from "@/lib/agents/customer-bot";
 import { createOwnerReminder, parseReminderRequest } from "@/lib/agents/owner-reminders";
 import { enqueueOutboxMessage, notifyOwnerOfHandoff } from "@/lib/customer-outbox";
+import { getSetting } from "@/lib/agents/runtime";
+import { supabaseAdmin } from "@/lib/supabase";
 
 /** sender tal como lo manda el puente (puede traer o no el "9" del celu argentino) vs el número
  * cargado en .env: comparamos solo dígitos para no depender de que coincida el formato exacto. */
@@ -53,6 +55,15 @@ export async function POST(request: Request) {
         await enqueueOutboxMessage(null, sender, `Dale, te aviso el ${when} hs: "${reminder.body}"`);
         return NextResponse.json({ ok: true, reminder: true });
       }
+    }
+
+    // Nacho apagó el bot "hasta nuevo aviso": el mensaje se guarda igual (lo ve en el panel), pero
+    // no se genera ninguna respuesta automática. El puente de Baileys sigue leyendo proveedores
+    // normal — este switch solo frena el lado que le contesta a los clientes.
+    const botEnabled = await getSetting<boolean>(supabaseAdmin(), "customer_bot_enabled", true);
+    if (!botEnabled) {
+      await recordIncomingOnly(sender, senderName, body);
+      return NextResponse.json({ ok: true, bot_enabled: false });
     }
 
     const { conversationId, replies, handoff, handoffSummary } = await answerCustomerMessage(sender, senderName, body);

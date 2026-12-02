@@ -105,6 +105,18 @@ export async function pauseConversationForToday(phone: string): Promise<void> {
     .eq("id", conversation.id);
 }
 
+/**
+ * Bot apagado ("hasta nuevo aviso"): el mensaje del cliente se guarda igual, para que Nacho lo vea
+ * en su panel y pueda contestar a mano, pero no se genera ninguna respuesta automática. El puente de
+ * Baileys sigue andando igual (lee listas de proveedores): esto solo frena el lado que le contesta a
+ * los clientes — ver customer_bot_enabled en el route de ingest.
+ */
+export async function recordIncomingOnly(phone: string, name: string | null, incoming: string): Promise<{ conversationId: string }> {
+  const conversation = await getOrCreateConversation(phone, name);
+  await saveMessage(conversation.id, "customer", incoming);
+  return { conversationId: conversation.id };
+}
+
 async function recentHistory(conversationId: string): Promise<{ role: "customer" | "bot"; body: string }[]> {
   const db = supabaseAdmin();
   const { data } = await db
