@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { entryKey } from "@/lib/agents/catalog-match";
+import { sanitizeWatchItem } from "@/lib/agents/catalog-sanity";
 import type { Category } from "@/lib/types";
 
 interface QuoteRow {
@@ -92,11 +93,17 @@ export async function computePriceHistory(db: SupabaseClient): Promise<PriceHist
   interface Raw { category: Category; model: string; capacity: string | null; byDate: Map<string, number> }
   const raw = new Map<string, Raw>();
   for (const q of quotes) {
-    const key = entryKey(q.category, q.model, q.capacity, q.chip, q.inches, q.cellular, q.screen_mm, q.edition);
+    // Cotizaciones viejas de Apple Watch pueden tener el mismo bug que se encontró y corrigió el
+    // 02-12-2026 (Cell/diámetro pegados al modelo, cellular mal puesto): sin esto, un mismo producto
+    // quedaba partido en dos series incompletas con su propia entryKey, y Delfina (price-historian)
+    // calculaba mínimo/máximo histórico sobre una serie truncada en vez de la real. Normalizar acá,
+    // al leer, arregla el historial entero sin tocar una sola fila guardada.
+    const qn = q.category === "watch" ? { ...q, ...sanitizeWatchItem(q) } : q;
+    const key = entryKey(q.category, qn.model, q.capacity, q.chip, q.inches, qn.cellular, qn.screen_mm, q.edition);
     let r = raw.get(key);
     // Digital/Física son líneas distintas en el gráfico: el texto del modelo lleva la edición pegada
     // (como ya hace catalogModelText del lado de NexiOS) para que no se vean dos filas iguales.
-    const model = q.edition ? `${q.model} ${q.edition}` : q.model;
+    const model = q.edition ? `${qn.model} ${q.edition}` : qn.model;
     if (!r) { r = { category: q.category, model, capacity: q.capacity, byDate: new Map() }; raw.set(key, r); }
     const prev = r.byDate.get(q.quote_date);
     if (prev == null || q.cost_usd < prev) r.byDate.set(q.quote_date, q.cost_usd);
