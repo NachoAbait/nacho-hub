@@ -74,6 +74,7 @@ export const copyWriter: AgentModule = {
         markdown: `# Copy del día · BNB\n\nTodavía no hay historias armadas hoy (Nico no corrió o no tiene productos activos). No tengo datos reales para escribir captions sin inventar precios.`,
         summary: "sin historias hoy, no escribió nada",
         data: { sets: [] },
+        empty: true,
       };
     }
 
@@ -88,22 +89,31 @@ export const copyWriter: AgentModule = {
       for (const p of live ?? []) if (p.price_usd != null) livePriceById.set(p.id, Number(p.price_usd));
     }
 
+    // Le paso el detalle completo como dato real (para que no invente ni se equivoque de precio si
+    // elige mencionar uno), pero el prompt le pide explícitamente que NO lo recite entero: ver regla
+    // 6 del playbook — con 6-10 modelos por categoría, pedirle un caption y darle la lista completa
+    // sin esa aclaración solo le deja dos salidas (un resumen de rango o repetir la lista), que es
+    // justo lo que Nacho reportó como inútil el 03-12-2026.
     const productsText = todays
       .map((b) => {
+        const prices = b.snapshot_json.products.map((p) => livePriceById.get(p.id) ?? p.price_usd);
+        const min = Math.min(...prices);
         const lines = b.snapshot_json.products.map((p) => {
           const price = livePriceById.get(p.id) ?? p.price_usd;
           return `  - ${p.model}${p.capacity ? ` ${p.capacity}` : ""}: US$ ${price}`;
         });
-        return `### ${CATEGORY_LABEL[b.category]}\n${lines.join("\n")}`;
+        return `### ${CATEGORY_LABEL[b.category]} (precio más bajo: US$ ${min})\n${lines.join("\n")}`;
       })
       .join("\n\n");
 
     const prompt =
       `Contexto: BNB. Hoy es ${ctx.today}.\n\n` +
-      `Estas son las historias que Nico ya armó hoy, con los productos y precios exactos que llevan:\n\n${productsText}\n\n` +
+      `Estas son las historias que Nico ya armó hoy. Te paso el detalle completo de cada una (productos y precios ` +
+      `exactos) solo como dato real para que no inventes ni mencionés un precio equivocado si elegís nombrar uno:\n\n${productsText}\n\n` +
       `Escribí los captions para acompañar estas historias en el feed y en WhatsApp. Un set por categoría con historia ` +
-      `nueva (title: el nombre de la categoría), cada uno con las dos variantes (corta y completa). Usá solo estos ` +
-      `precios, no inventes ninguno.`;
+      `nueva (title: el nombre de la categoría), cada uno con las dos variantes (corta y completa). La imagen de la ` +
+      `historia ya muestra cada modelo con su precio: el caption NO repite esa lista (regla 6 del playbook). Como mucho ` +
+      `mencioná el precio más bajo de la categoría como ancla, o destacá un modelo puntual. Usá solo estos precios, no inventes ninguno.`;
 
     const result = await askJson({
       agent: "copy-writer",
