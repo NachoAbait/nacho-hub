@@ -142,20 +142,19 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
         <boxGeometry args={[FLOOR_W, 0.4, FLOOR_D]} />
         <meshStandardMaterial color="#2a2118" roughness={0.9} />
       </mesh>
-      {/* OJO: acá hubo un intento de "laqueado" con meshPhysicalMaterial + clearcoat (03-12-2026) que
-          se revirtió — la alfombra (sin textura, mismo material base, misma luz) se ve bien en las
-          capturas, pero ESTE piso con textura sigue negro con o sin clearcoat. Eso apunta a que el
-          problema real está en la textura/el mapeo, no en el tipo de material — y sin ver el render
-          no puedo seguir adivinando qué parte específica falla. Vuelve a meshStandardMaterial (lo que
-          había) hasta poder verificarlo de verdad en un navegador. */}
       <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={clearFocus}>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
         <meshStandardMaterial map={wood} roughness={0.35} metalness={0.05} />
       </mesh>
-      {/* Sombra de contacto bajo escritorios/sillas/plantas: nada en la escena se mueve, así que con
-          frames={1} se calcula una sola vez (textura borrosa fija), no en cada frame — ayuda mucho a
-          "asentar" los objetos sobre el piso sin costo permanente. */}
-      <ContactShadows position={[0, 0.02, 0]} opacity={0.45} scale={[FLOOR_W, FLOOR_D]} blur={2.4} far={3.5} resolution={512} frames={1} />
+      {/* Pista real (verificada con capturas de pantalla en vivo el 03-12-2026, no a ciegas): el piso
+          de madera se veía negro, pero la alfombra de sector (mismo material base, misma luz, SIN
+          ContactShadows encima porque ocupa otra malla) se veía bien. ContactShadows acá ocupa
+          exactamente el mismo tamaño que todo el piso (scale=[FLOOR_W, FLOOR_D]) y antes tenía
+          frames={1}: calcula la sombra UNA sola vez y nunca más. Si esa única foto salió mal (por
+          ejemplo, tomada antes de que la escena terminara de acomodarse), queda mal para siempre,
+          tapando el piso entero con una textura oscura. Vuelve a recalcular cada frame (el default de
+          drei) para sacar esa variable; si esto lo arregla, se puede volver a cachear con más cuidado. */}
+      <ContactShadows position={[0, 0.02, 0]} opacity={0.45} scale={[FLOOR_W, FLOOR_D]} blur={2.4} far={3.5} resolution={512} />
       {/* paredes */}
       <mesh position={[0, WALL_H / 2, -FLOOR_D / 2]} receiveShadow>
         <boxGeometry args={[FLOOR_W, WALL_H, 0.2]} />
