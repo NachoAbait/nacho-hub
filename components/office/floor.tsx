@@ -156,7 +156,7 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
       </mesh>
       <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={clearFocus}>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
-        <meshStandardMaterial map={wood} roughness={0.35} metalness={0.05} />
+        <meshBasicMaterial map={wood} />
       </mesh>
       {/* Pista real (verificada con capturas de pantalla en vivo el 03-12-2026, no a ciegas): el piso
           de madera se veía negro, pero la alfombra de sector (mismo material base, misma luz, SIN
