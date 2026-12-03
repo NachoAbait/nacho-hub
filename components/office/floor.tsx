@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { CanvasTexture, Group, Material, Mesh, RepeatWrapping } from "three";
+import { CanvasTexture, Group, LinearFilter, Material, Mesh, RepeatWrapping } from "three";
 import { ContactShadows, Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { AgentStatus, Tier } from "@/lib/agents";
@@ -139,6 +139,12 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
     const t = new CanvasTexture(c);
     t.wrapS = t.wrapT = RepeatWrapping;
     t.repeat.set(7, 4.5);
+    // PRUEBA: sin mipmaps ni anisotropía, para descartar un problema del driver con mips en un
+    // plano grande muy repetido (el mismo woodTexture() con repeat chico en los escritorios sí
+    // funciona bien).
+    t.generateMipmaps = false;
+    t.minFilter = LinearFilter;
+    t.anisotropy = 1;
     return t;
   }, [theme.floor, theme.id]);
 
