@@ -56,7 +56,7 @@ export const dmHandler: AgentModule = {
   async run(ctx) {
     const pending = (await listPendingSenders(ctx.db)).filter(needsDraft);
     if (!pending.length) {
-      return { markdown: `# DM Handler · ${ctx.today}\n\nNo hay consultas nuevas sin borrador.`, summary: "sin consultas nuevas", data: {} };
+      return { markdown: `# DM Handler · ${ctx.today}\n\nNo hay consultas nuevas sin borrador.`, summary: "sin consultas nuevas", data: {}, empty: true };
     }
 
     const catalog = await catalogText();

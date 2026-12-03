@@ -33,15 +33,21 @@ export async function agentStatuses(): Promise<Record<string, AgentStatus>> {
   const recentCutoff = new Date(Date.now() - 15 * 60_000).toISOString();
 
   const [reports, banners, running] = await Promise.all([
-    db.from("agent_reports").select("agent_name, created_at").eq("date", today).returns<{ agent_name: string; created_at: string }[]>(),
+    db.from("agent_reports").select("agent_name, created_at, empty").eq("date", today).returns<{ agent_name: string; created_at: string; empty: boolean }[]>(),
     db.from("banners").select("generated_at").gte("generated_at", `${today}T00:00:00-03:00`).limit(1),
     db.from("agent_runs").select("agent_id, started_at").eq("status", "running").gte("started_at", runningCutoff).returns<{ agent_id: string; started_at: string }[]>(),
   ]);
 
   const latestReportAt = new Map<string, string>();
+  // El informe MÁS NUEVO de hoy es el que importa para el estado: si esa corrida no tuvo nada que
+  // procesar (empty), no cuenta como "terminó" — sigue en espera de que otro agente le pase algo.
+  const latestReportEmpty = new Map<string, boolean>();
   for (const r of reports.data ?? []) {
     const prev = latestReportAt.get(r.agent_name);
-    if (!prev || r.created_at > prev) latestReportAt.set(r.agent_name, r.created_at);
+    if (!prev || r.created_at > prev) {
+      latestReportAt.set(r.agent_name, r.created_at);
+      latestReportEmpty.set(r.agent_name, r.empty);
+    }
   }
   const runningSince = new Map<string, string>();
   for (const r of running.data ?? []) {
@@ -74,7 +80,9 @@ export async function agentStatuses(): Promise<Record<string, AgentStatus>> {
 
     // Martín (price-analyst) y el resto: una vez que dejaron su informe de hoy, terminaron —
     // aunque el agente siga "escuchando" la próxima lista que le pase Lucas, no sigue "trabajando".
-    const done = agent.id === "designer" ? bannerToday : !!lastReport;
+    // Salvo que ese informe esté marcado "empty": corrió y no tuvo nada que procesar todavía (p. ej.
+    // Martín sin cotizaciones de Lucas), así que sigue en espera, no "terminó por hoy".
+    const done = agent.id === "designer" ? bannerToday : !!lastReport && !latestReportEmpty.get(agent.id);
     const [from, to] = TIER_WINDOW[agent.tier];
     out[agent.id] = done ? "done" : hour >= from && hour < to ? "working" : "live";
   }

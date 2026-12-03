@@ -132,6 +132,7 @@ export const priceAnalyst: AgentModule = {
         markdown: `# Comparación de precios\n\nTodavía no hay cotizaciones de hoy para comparar.\n\n## Para hoy\n- Esperá a que Lucas lea las listas de los proveedores; vuelvo a correr a las 11.`,
         summary: "sin cotizaciones para comparar",
         data: { quotes: 0, decisions: [] },
+        empty: true,
       };
     }
 

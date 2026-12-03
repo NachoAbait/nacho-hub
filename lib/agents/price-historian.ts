@@ -29,7 +29,7 @@ export const priceHistorian: AgentModule = {
   async run(ctx) {
     const result = await computePriceHistory(ctx.db);
     if (!result.totalDays) {
-      return { markdown: "Sin historial todavía.", summary: "sin datos", data: result };
+      return { markdown: "Sin historial todavía.", summary: "sin datos", data: result, empty: true };
     }
 
     const insights: Insight[] = result.products

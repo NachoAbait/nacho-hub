@@ -26,6 +26,11 @@ export interface AgentResult {
   summary: string;
   /** Datos estructurados para que otros agentes los consuman. */
   data?: unknown;
+  /** true si corrió pero no tuvo nada nuevo que procesar (sigue esperando el insumo de otro agente
+   * o de Nacho) — en la oficina eso se ve "en espera", no "terminó por hoy", aunque haya dejado un
+   * informe. Sin esto, Martín con cero cotizaciones para comparar aparecía como si ya hubiera
+   * hecho su trabajo del día (reportado el 03-12-2026). */
+  empty?: boolean;
 }
 
 export interface AgentModule {
@@ -101,6 +106,7 @@ export async function runAgent(mod: AgentModule, context: BusinessContext, trigg
       raw_data_json: result.data ?? null,
       run_id: run.id,
       summary: result.summary,
+      empty: result.empty ?? false,
     });
     await db
       .from("agent_runs")

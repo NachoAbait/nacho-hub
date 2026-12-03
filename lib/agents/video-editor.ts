@@ -321,6 +321,7 @@ export const videoEditor: AgentModule = {
       markdown: lines.join("\n"),
       summary: fresh.length === 0 ? "sin clips nuevos" : `${done} render(es) listo(s), ${errored} con error`,
       data: { total: files.length, nuevos: fresh.length, processed },
+      empty: fresh.length === 0,
     };
   },
 };

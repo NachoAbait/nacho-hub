@@ -29,6 +29,7 @@ export const chiefOfStaff: AgentModule = {
         markdown: `# Daily Brief · ${ctx.context}\n\nTodavía no hay ningún agente operativo en este contexto.`,
         summary: "sin agentes para resumir",
         data: { brief: null, reported: [], missing: [] },
+        empty: true,
       };
     }
 
