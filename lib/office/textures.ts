@@ -38,7 +38,7 @@ function texture(canvas: HTMLCanvasElement, repeat: [number, number]): CanvasTex
   t.colorSpace = SRGBColorSpace;
   t.wrapS = t.wrapT = RepeatWrapping;
   t.repeat.set(repeat[0], repeat[1]);
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
 }
 
@@ -48,7 +48,9 @@ export function woodTexture(baseHex: string, repeat: [number, number], seed = 1)
 }
 
 function buildWoodTexture(baseHex: string, repeat: [number, number], seed: number): CanvasTexture {
-  const size = 1024;
+  // 2048: a cámara cerca (zoom de sector/agente) 1024 se notaba borroso — pedido de más calidad
+  // de imagen el 03-12-2026.
+  const size = 2048;
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const ctx = c.getContext("2d")!;

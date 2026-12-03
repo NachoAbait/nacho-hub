@@ -14,6 +14,7 @@ import { Desk } from "@/components/office/desk";
 interface Props {
   theme: FloorTheme;
   statuses: Record<string, AgentStatus>;
+  statusDetail: Record<string, string>;
   selectedId: string | null;
   focusedTier: Tier | null;
   /** Un agente puntual en foco (se tocó su escritorio, no la alfombra del sector): todos los demás
@@ -77,7 +78,7 @@ function applyOpacity(list: Material[], value: number) {
   }
 }
 
-export function Floor({ theme, statuses, selectedId, focusedTier, focusedAgentId, onSelect, onFocusSector, visible, compact }: Props) {
+export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, focusedAgentId, onSelect, onFocusSector, visible, compact }: Props) {
   const layout = floorLayout(theme.id);
   const group = useRef<Group>(null);
   const materials = useRef<Material[]>([]);
@@ -141,9 +142,12 @@ export function Floor({ theme, statuses, selectedId, focusedTier, focusedAgentId
         <boxGeometry args={[FLOOR_W, 0.4, FLOOR_D]} />
         <meshStandardMaterial color="#2a2118" roughness={0.9} />
       </mesh>
+      {/* Parquet laqueado: clearcoat simula la capa de laca brillante sobre la madera (pedido el
+          03-12-2026 — antes era un meshStandardMaterial mate, roughness 0.45, que a cámara cerca
+          se veía chato). El brillo real lo da el Environment de la escena reflejándose encima. */}
       <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={clearFocus}>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
-        <meshStandardMaterial map={wood} roughness={0.45} metalness={0.05} />
+        <meshPhysicalMaterial map={wood} roughness={0.22} metalness={0.05} clearcoat={0.7} clearcoatRoughness={0.2} />
       </mesh>
       {/* Sombra de contacto bajo escritorios/sillas/plantas: nada en la escena se mueve, así que con
           frames={1} se calcula una sola vez (textura borrosa fija), no en cada frame — ayuda mucho a
@@ -188,7 +192,11 @@ export function Floor({ theme, statuses, selectedId, focusedTier, focusedAgentId
               onPointerOut={() => { document.body.style.cursor = "auto"; }}
             >
               <planeGeometry args={[w, d]} />
-              <meshStandardMaterial color={theme.rugs[sector.tier]} roughness={1} />
+              {/* Translúcida en vez de un color plano mate: deja ver la madera laqueada de abajo
+                  (antes tapaba el piso entero y, con la cámara metida adentro de un sector, se veía
+                  todo negro/chato — reportado el 03-12-2026). El color sigue marcando de quién es
+                  el sector, solo que como tinte, no como alfombra opaca. */}
+              <meshStandardMaterial color={theme.rugs[sector.tier]} roughness={0.3} transparent opacity={0.38} />
             </mesh>
             {focused && (
               <mesh position={[cx, 0.02, cz]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -237,6 +245,7 @@ export function Floor({ theme, statuses, selectedId, focusedTier, focusedAgentId
                   key={agent.id}
                   agent={agent}
                   status={statuses[agent.id] ?? "idle"}
+                  detail={statusDetail[agent.id]}
                   position={position}
                   deskColor={theme.desk}
                   accent={theme.accent}

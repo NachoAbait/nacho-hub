@@ -26,6 +26,9 @@ interface Props {
    * cerca del elegido terminaba tapándolo — se esconde en vez de solo achicarse. */
   dimmed?: boolean;
   accentText?: string;
+  /** Reemplaza la etiqueta genérica del estado cuando esta sola no alcanza a explicar la situación
+   * (p. ej. "Esperando 3/5 proveedores" en vez de "En espera"). */
+  detail?: string;
   onSelect: (id: string) => void;
 }
 
@@ -37,7 +40,7 @@ function applyOpacity(list: Material[], value: number) {
 }
 
 /** Escritorio + monitor + silla + agente. El muñeco mira a +z (hacia la cámara). */
-export function Desk({ agent, status, position, deskColor, accent, selected, seed, visible, labelMode, dimmed, onSelect }: Props) {
+export function Desk({ agent, status, position, deskColor, accent, selected, seed, visible, labelMode, dimmed, detail, onSelect }: Props) {
   const [hover, setHover] = useState(false);
   const [x, z] = position;
   const screenGlow = status === "working" ? 1.8 : status === "live" ? 1.1 : status === "done" ? 0.6 : 0.08;
@@ -188,7 +191,7 @@ export function Desk({ agent, status, position, deskColor, accent, selected, see
               className={`rounded-full px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-wider leading-none ${status === "working" ? "animate-pulse" : ""}`}
               style={{ background: STATUS_COLOR[status], color: status === "done" ? "#1a1200" : "#fff", boxShadow: `0 0 8px ${STATUS_COLOR[status]}` }}
             >
-              {status === "idle" ? "zZz" : STATUS_LABEL[status]}
+              {status === "idle" ? "zZz" : detail ?? STATUS_LABEL[status]}
             </span>
           </div>
           <div className="mt-0.5 text-[9px] font-medium uppercase tracking-[0.18em] text-white/55 leading-none">{agent.name}</div>

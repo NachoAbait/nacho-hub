@@ -12,12 +12,13 @@ interface Props {
   view: OfficeView;
   focus: SectorFocus | null;
   statuses: Record<string, AgentStatus>;
+  statusDetail: Record<string, string>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onFocusSector: (floor: SectorFocus["floor"], tier: Tier | null) => void;
 }
 
-export default function Scene({ view, focus, statuses, selectedId, onSelect, onFocusSector }: Props) {
+export default function Scene({ view, focus, statuses, statusDetail, selectedId, onSelect, onFocusSector }: Props) {
   return (
     <Canvas
       shadows
@@ -57,6 +58,7 @@ export default function Scene({ view, focus, statuses, selectedId, onSelect, onF
           key={theme.id}
           theme={theme}
           statuses={statuses}
+          statusDetail={statusDetail}
           selectedId={selectedId}
           focusedTier={focus?.floor === theme.id ? focus.tier : null}
           focusedAgentId={focus?.floor === theme.id ? focus.agentId : undefined}

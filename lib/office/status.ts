@@ -13,6 +13,14 @@ function hourArt(): number {
   return h + m / 60;
 }
 
+export interface AgentStatuses {
+  statuses: Record<string, AgentStatus>;
+  /** Texto que reemplaza la etiqueta genérica del estado para un agente puntual (p. ej. "Esperando
+   * 3/5 proveedores" en vez de "En espera") — solo cuando el estado solo no alcanza a explicar la
+   * situación real. */
+  detail: Record<string, string>;
+}
+
 /**
  * Estado de cada agente para pintar la oficina.
  * - idle: todavía no está programado
@@ -20,7 +28,7 @@ function hourArt(): number {
  * - done: ya dejó su informe (o banner, en el caso del Designer) hoy
  * - live: programado, fuera de horario, sin output de hoy
  */
-export async function agentStatuses(): Promise<Record<string, AgentStatus>> {
+export async function agentStatuses(): Promise<AgentStatuses> {
   const db = supabaseAdmin();
   const today = todayArt();
 
@@ -32,11 +40,20 @@ export async function agentStatuses(): Promise<Record<string, AgentStatus>> {
   // tiene que verse distinto de "en espera" como si no hubiera pasado nada.
   const recentCutoff = new Date(Date.now() - 15 * 60_000).toISOString();
 
-  const [reports, banners, running] = await Promise.all([
+  const [reports, banners, running, activeSuppliers, quotesToday] = await Promise.all([
     db.from("agent_reports").select("agent_name, created_at, empty").eq("date", today).returns<{ agent_name: string; created_at: string; empty: boolean }[]>(),
     db.from("banners").select("generated_at").gte("generated_at", `${today}T00:00:00-03:00`).limit(1),
     db.from("agent_runs").select("agent_id, started_at").eq("status", "running").gte("started_at", runningCutoff).returns<{ agent_id: string; started_at: string }[]>(),
+    db.from("suppliers").select("id").eq("active", true).returns<{ id: string }[]>(),
+    db.from("price_quotes").select("supplier_id").eq("quote_date", today).returns<{ supplier_id: string | null }[]>(),
   ]);
+
+  // A Martín "terminó por hoy" no le alcanza con haber comparado lo que tenía: mientras falten
+  // proveedores activos por mandar su lista de hoy, sigue en espera — reportado el 03-12-2026
+  // (Martín aparecía "terminó" habiendo leído 2 de 5 proveedores nada más).
+  const totalSuppliers = activeSuppliers.data?.length ?? 0;
+  const reportedSuppliers = new Set((quotesToday.data ?? []).map((q) => q.supplier_id).filter((id): id is string => !!id)).size;
+  const missingSuppliers = Math.max(0, totalSuppliers - reportedSuppliers);
 
   const latestReportAt = new Map<string, string>();
   // El informe MÁS NUEVO de hoy es el que importa para el estado: si esa corrida no tuvo nada que
@@ -58,6 +75,7 @@ export async function agentStatuses(): Promise<Record<string, AgentStatus>> {
 
   const hour = hourArt();
   const out: Record<string, AgentStatus> = {};
+  const detail: Record<string, string> = {};
   for (const agent of AGENTS) {
     if (!agent.live) {
       out[agent.id] = "idle";
@@ -78,6 +96,12 @@ export async function agentStatuses(): Promise<Record<string, AgentStatus>> {
       continue;
     }
 
+    if (agent.id === "price-analyst" && totalSuppliers > 0 && missingSuppliers > 0) {
+      out[agent.id] = "live";
+      detail[agent.id] = `Esperando ${missingSuppliers}/${totalSuppliers} proveedores`;
+      continue;
+    }
+
     // Martín (price-analyst) y el resto: una vez que dejaron su informe de hoy, terminaron —
     // aunque el agente siga "escuchando" la próxima lista que le pase Lucas, no sigue "trabajando".
     // Salvo que ese informe esté marcado "empty": corrió y no tuvo nada que procesar todavía (p. ej.
@@ -86,5 +110,5 @@ export async function agentStatuses(): Promise<Record<string, AgentStatus>> {
     const [from, to] = TIER_WINDOW[agent.tier];
     out[agent.id] = done ? "done" : hour >= from && hour < to ? "working" : "live";
   }
-  return out;
+  return { statuses: out, detail };
 }

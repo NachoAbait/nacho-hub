@@ -15,12 +15,12 @@ export const metadata = { title: "NACHO Hub" };
 
 async function OfficeLoader() {
   await connection();
-  const [statuses, byCategory] = await Promise.all([agentStatuses(), latestBanners()]);
+  const [{ statuses, detail }, byCategory] = await Promise.all([agentStatuses(), latestBanners()]);
   const designerBanners = CATEGORIES.flatMap((category) => {
     const b = byCategory[category];
     return b ? [{ category, url: b.image_url, generatedAt: b.generated_at }] : [];
   });
-  return <OfficeCanvas statuses={statuses} designerBanners={designerBanners} />;
+  return <OfficeCanvas statuses={statuses} statusDetail={detail} designerBanners={designerBanners} />;
 }
 
 export default function Home() {

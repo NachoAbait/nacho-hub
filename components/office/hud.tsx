@@ -42,6 +42,9 @@ interface Props {
   onClearFocus: () => void;
   onClose: () => void;
   statuses: Record<string, AgentStatus>;
+  /** Texto que reemplaza la etiqueta genérica del estado cuando esta sola no cuenta toda la
+   * historia (p. ej. "Esperando 3/5 proveedores" en vez de "En espera"). */
+  statusDetail: Record<string, string>;
   designerBanners: DesignerBanner[];
 }
 
@@ -73,7 +76,7 @@ const VIEW_BUTTONS: { id: OfficeView; label: string; hint: string }[] = [
 ];
 
 
-export function Hud({ view, onView, onDesignerWorking, selectedId, focus, onClearFocus, onClose, statuses, designerBanners }: Props) {
+export function Hud({ view, onView, onDesignerWorking, selectedId, focus, onClearFocus, onClose, statuses, statusDetail, designerBanners }: Props) {
   const agent = selectedId ? agentById(selectedId) : undefined;
   const brief = agent ? BRIEFS[agent.id] : undefined;
   const status = agent ? statuses[agent.id] ?? "idle" : "idle";
@@ -155,7 +158,7 @@ export function Hud({ view, onView, onDesignerWorking, selectedId, focus, onClea
               </h2>
               <div className="mt-1 flex items-center gap-1.5 text-xs text-white/60">
                 <span className={`inline-block h-2 w-2 rounded-full ${status === "working" ? "animate-pulse" : ""}`} style={{ background: STATUS_COLOR[status] }} />
-                {STATUS_LABEL[status]} · Fase {agent.phase}
+                {statusDetail[agent.id] ?? STATUS_LABEL[status]} · Fase {agent.phase}
               </div>
             </div>
             <button type="button" onClick={onClose} className="rounded-full px-2 text-white/50 hover:bg-white/10 hover:text-white" aria-label="Cerrar">

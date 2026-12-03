@@ -14,10 +14,11 @@ const Scene = dynamic(() => import("@/components/office/scene"), {
 
 interface Props {
   statuses: Record<string, AgentStatus>;
+  statusDetail: Record<string, string>;
   designerBanners: DesignerBanner[];
 }
 
-export function OfficeCanvas({ statuses, designerBanners }: Props) {
+export function OfficeCanvas({ statuses, statusDetail, designerBanners }: Props) {
   const [view, setView] = useState<OfficeView>("BNB");
   // Efecto de ascensor: dirección y un contador para reiniciar la animación CSS en cada viaje.
   const [fx, setFx] = useState<{ dir: "up" | "down" | "zoom"; key: number } | null>(null);
@@ -76,6 +77,7 @@ export function OfficeCanvas({ statuses, designerBanners }: Props) {
           view={view}
           focus={focus}
           statuses={effective}
+          statusDetail={statusDetail}
           selectedId={selectedId}
           onSelect={selectAgent}
           onFocusSector={focusSector}
@@ -91,6 +93,7 @@ export function OfficeCanvas({ statuses, designerBanners }: Props) {
         onClearFocus={() => selectAgent(null)}
         onClose={() => selectAgent(null)}
         statuses={effective}
+        statusDetail={statusDetail}
         designerBanners={designerBanners}
       />
     </div>
