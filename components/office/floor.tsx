@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { CanvasTexture, Group, LinearFilter, Material, Mesh, RepeatWrapping } from "three";
+import { Group, Material, Mesh } from "three";
 import { Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { AgentStatus, Tier } from "@/lib/agents";
 import { TIERS } from "@/lib/agents";
 import { FLOOR_D, FLOOR_W, WALL_H, floorLayout, type FloorTheme } from "@/lib/office/layout";
+import { woodTexture } from "@/lib/office/textures";
 import { Desk } from "@/components/office/desk";
 
 interface Props {
@@ -124,29 +125,10 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
     if (shown !== labelsShown) setLabelsShown(shown);
   });
   const total = layout.reduce((n, s) => n + s.desks.length, 0);
-  const wood = useMemo(() => {
-    // PRUEBA TEMPORAL (03-12-2026): reemplazo la textura de madera por un cuadriculado trivial para
-    // aislar si el problema es el contenido de woodTexture() o la malla/posición del piso en sí.
-    const c = document.createElement("canvas");
-    c.width = c.height = 64;
-    const ctx = c.getContext("2d")!;
-    for (let y = 0; y < 8; y++) {
-      for (let x = 0; x < 8; x++) {
-        ctx.fillStyle = (x + y) % 2 === 0 ? "#e08a3c" : "#203050";
-        ctx.fillRect(x * 8, y * 8, 8, 8);
-      }
-    }
-    const t = new CanvasTexture(c);
-    t.wrapS = t.wrapT = RepeatWrapping;
-    t.repeat.set(7, 4.5);
-    // PRUEBA: sin mipmaps ni anisotropía, para descartar un problema del driver con mips en un
-    // plano grande muy repetido (el mismo woodTexture() con repeat chico en los escritorios sí
-    // funciona bien).
-    t.generateMipmaps = false;
-    t.minFilter = LinearFilter;
-    t.anisotropy = 1;
-    return t;
-  }, [theme.floor, theme.id]);
+  const wood = useMemo(
+    () => woodTexture(theme.floor, [7, 4.5], theme.id === "BNB" ? 2 : theme.id === "AgroScan" ? 5 : 8),
+    [theme.floor, theme.id],
+  );
 
   function clearFocus(e: ThreeEvent<MouseEvent>) {
     e.stopPropagation();
@@ -162,13 +144,16 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
       </mesh>
       <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={clearFocus}>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
-        <meshBasicMaterial map={wood} />
+        <meshStandardMaterial map={wood} roughness={0.3} metalness={0.05} />
       </mesh>
-      {/* PRUEBA: ContactShadows sacado del todo (no solo el frames=1 de antes). La captura anterior
-          mostró el costado de la losa con la textura bien visible, pero la cara de arriba (que
-          ContactShadows tapa exactamente, mismo scale=[FLOOR_W, FLOOR_D]) seguía negra — eso descarta
-          el shader/la textura/el material y apunta de nuevo a ContactShadows, esta vez sacándolo
-          entero en vez de solo cambiarle "frames". */}
+      {/* Acá vivía un <ContactShadows> (sombra de contacto bajo escritorios/sillas). Causa real,
+          confirmada con capturas reales de un navegador en vivo el 03-12-2026 (no a ciegas): drei lo
+          renderizaba sólido negro, tapando el piso entero con la MISMA forma y tamaño exacto del
+          ContactShadows (scale=[FLOOR_W, FLOOR_D]) — probado sacándolo del todo, no solo ajustando
+          "frames". Asumo una incompatibilidad de esta versión de drei con three@0.186 (parecido al
+          caso de SoftShadows, ver commit de esa misma fecha). Si se quiere retomar el efecto, probar
+          una versión más nueva de drei primero, y SIEMPRE verificar con captura real antes de asumir
+          que "se ve bien". */}
       {/* paredes */}
       <mesh position={[0, WALL_H / 2, -FLOOR_D / 2]} receiveShadow>
         <boxGeometry args={[FLOOR_W, WALL_H, 0.2]} />
