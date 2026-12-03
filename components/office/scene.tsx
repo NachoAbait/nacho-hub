@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas } from "@react-three/fiber";
-import { Environment, Html, SoftShadows } from "@react-three/drei";
+import { Environment, Html } from "@react-three/drei";
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
 import type { AgentStatus, Tier } from "@/lib/agents";
 import { FLOORS } from "@/lib/office/layout";
@@ -31,9 +31,14 @@ export default function Scene({ view, focus, statuses, statusDetail, selectedId,
     >
       <color attach="background" args={["#0a0b10"]} />
       <fog attach="fog" args={["#0a0b10", 70, 130]} />
-      {/* samples más bajo: con el estilo lowpoly de la oficina no se nota la diferencia contra las
-          sombras suaves, y es de las cosas más caras por frame de toda la escena. */}
-      <SoftShadows size={18} samples={7} focus={0.6} />
+      {/* Sacado (03-12-2026): <SoftShadows> de drei parchea GLOBALMENTE
+          THREE.ShaderChunk.shadowmap_pars_fragment para simular penumbra (PCSS), y su propio código
+          fuente advierte que depende de si el shader de sombras usa sampler2D o sampler2DShadow según
+          la versión de Three — justo lo que la consola ya avisaba roto ("PCFSoftShadowMap has been
+          removed. Using PCFShadowMap instead", three 0.186). Sospecha fuerte de que el parche de
+          shader, con esta versión de Three, estaba produciendo el piso de madera negro (verificado
+          con capturas reales: la alfombra sin textura se veía bien, el piso con textura no — un bug
+          de shader que solo se nota en materiales con más de un sampler encaja con esa diferencia). */}
       <Environment preset="city" environmentIntensity={0.35} />
       <hemisphereLight args={["#ffffff", "#30261a", 0.35]} />
       <ambientLight intensity={0.25} />
