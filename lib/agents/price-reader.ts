@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { askJson } from "@/lib/claude";
 import { getSetting, type AgentContext, type AgentModule } from "@/lib/agents/runtime";
 import { systemPrompt } from "@/lib/agents/skills";
+import { sanitizeWatchItem } from "@/lib/agents/catalog-sanity";
 import type { Category } from "@/lib/types";
 
 const ItemSchema = z.object({
@@ -204,11 +205,14 @@ export const priceReader: AgentModule = {
           // Usados: van a su propia tabla (referencia para canjes). No tocan price_quotes, así que el
           // flujo de precios nuevos (Martín, Bruno, Delfina) sigue exactamente igual.
           if (item.condition === "used" && item.category !== "other" && item.currency === "USD" && item.confidence >= 0.6) {
+            // Mismo chequeo que las cotizaciones nuevas (ver más abajo): acá es solo prolijidad del
+            // nombre para la tabla de referencia, no afecta ningún matcheo.
+            const usedModel = item.category === "watch" ? sanitizeWatchItem({ model: item.model, cellular: item.cellular, screen_mm: item.screen_mm }).model : item.model;
             usedRows.push({
               message_id: msg.id,
               supplier_id: msg.supplier_id,
               category: item.category,
-              model: item.model,
+              model: usedModel,
               capacity: item.capacity,
               price_usd: Math.round(item.price),
               confidence: item.confidence,
@@ -221,16 +225,29 @@ export const priceReader: AgentModule = {
           if (item.category === "other" || item.currency !== "USD" || item.condition !== "new" || item.confidence < 0.6) continue;
           const listed = Math.round(item.price);
           const cost = Math.max(0, listed - discount);
+          // Chequeo propio antes de guardar (ver lib/agents/catalog-sanity.ts): para Apple Watch, si
+          // lo que extrajo el modelo contradice sus propios campos separados (Cell/diámetro/material
+          // pegados al nombre), se corrige acá — nunca llega así a Martín ni a Bruno.
+          let model = item.model;
+          let cellular = item.cellular;
+          let screenMm = item.screen_mm;
+          if (item.category === "watch") {
+            const sane = sanitizeWatchItem({ model, cellular, screen_mm: screenMm });
+            model = sane.model;
+            cellular = sane.cellular;
+            screenMm = sane.screen_mm;
+            for (const w of sane.warnings) ctx.log(`[chequeo] ${w}`);
+          }
           rows.push({
             message_id: msg.id,
             supplier_id: msg.supplier_id,
             category: item.category as Category,
-            model: item.model,
+            model,
             edition: item.edition,
             chip: item.chip,
-            cellular: item.cellular,
+            cellular,
             inches: item.inches,
-            screen_mm: item.screen_mm,
+            screen_mm: screenMm,
             capacity: item.capacity,
             ram_gb: item.ram_gb,
             cost_usd: cost,

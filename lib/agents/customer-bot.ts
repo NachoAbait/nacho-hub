@@ -2,6 +2,7 @@ import { z } from "zod";
 import { askJson, type ClaudeUsage } from "@/lib/claude";
 import { supabaseAdmin } from "@/lib/supabase";
 import { fetchCatalog, fetchExchangeRateConfig, fetchStock, fetchPreOwnedUnits, catalogModelText, nexiosAvailable, NEXIOS_PUBLIC_CATALOG_URL } from "@/lib/nexios";
+import { displayModel } from "@/lib/designer/sync";
 import { computeEffectiveRate, isExchangeRateSource } from "@/lib/exchange-rates";
 
 /**
@@ -202,7 +203,11 @@ async function catalogContext(): Promise<string> {
     return ka[0] - kb[0] || ka[1] - kb[1] || ka[2] - kb[2];
   });
   const sealedLines = sortedCatalog.map((r) => {
-    const name = catalogModelText(r);
+    // displayModel normaliza "AppleWatch"/"applewatch" (el proveedor lo manda pegado, sin espacio)
+    // a "Apple Watch" — esto se manda LITERAL al chat de un cliente real, así que no alcanza con
+    // arreglarlo en el catálogo del admin, como hacía el banner (designer/sync.ts): si no se
+    // normaliza acá también, un modelo nuevo cargado con el nombre pegado le llega así a un cliente.
+    const name = displayModel(r.device_type, catalogModelText(r));
     const cap = r.capacity ? ` - ${r.capacity}` : "";
     return `*${name}${cap}*\n${priceLine(r.price_usd)}`;
   });
@@ -223,14 +228,14 @@ async function catalogContext(): Promise<string> {
   const sealedFullListLines = sortedCatalog
     .filter((r) => r.device_type === "iphone")
     .map((r) => {
-      const name = catalogModelText(r);
+      const name = displayModel(r.device_type, catalogModelText(r));
       const cap = r.capacity ? ` - ${r.capacity}` : "";
       return `*${name}${cap}*\n${priceLinePublic(r.price_usd)}`;
     });
   const sealedFullListText =
     `*Sellados*\nNuevos, caja sellada\nUn año de garantía oficial\n\n` + sealedFullListLines.join("\n\n");
   const sealedStockLines = (catalog ?? []).map((r) => {
-    const name = catalogModelText(r);
+    const name = displayModel(r.device_type, catalogModelText(r));
     const units = stockByKey.get(`${r.device_type}|${r.model}|${r.capacity ?? ""}|new_sealed`) ?? 0;
     return `- ${name}${r.capacity ? " " + r.capacity : ""}: ${units > 0 ? units + " unidad(es) en stock" : "sin stock ahora"}`;
   });
