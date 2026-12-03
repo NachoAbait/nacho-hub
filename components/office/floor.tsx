@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CanvasTexture, Group, LinearFilter, Material, Mesh, RepeatWrapping } from "three";
-import { ContactShadows, Html } from "@react-three/drei";
+import { Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { AgentStatus, Tier } from "@/lib/agents";
 import { TIERS } from "@/lib/agents";
@@ -158,23 +158,17 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
       {/* losa + parquet */}
       <mesh position={[0, -0.2, 0]} receiveShadow onClick={clearFocus}>
         <boxGeometry args={[FLOOR_W, 0.4, FLOOR_D]} />
-        {/* PRUEBA: el mismo mapa en una boxGeometry en vez de planeGeometry, mismo tamaño/posición. */}
-        <meshBasicMaterial map={wood} />
+        <meshStandardMaterial color="#2a2118" roughness={0.9} />
       </mesh>
-      {/* PRUEBA: escondido para que se vea el techo de la box de arriba sin que lo tape. */}
-      <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} onClick={clearFocus} visible={false}>
+      <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={clearFocus}>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
         <meshBasicMaterial map={wood} />
       </mesh>
-      {/* Pista real (verificada con capturas de pantalla en vivo el 03-12-2026, no a ciegas): el piso
-          de madera se veía negro, pero la alfombra de sector (mismo material base, misma luz, SIN
-          ContactShadows encima porque ocupa otra malla) se veía bien. ContactShadows acá ocupa
-          exactamente el mismo tamaño que todo el piso (scale=[FLOOR_W, FLOOR_D]) y antes tenía
-          frames={1}: calcula la sombra UNA sola vez y nunca más. Si esa única foto salió mal (por
-          ejemplo, tomada antes de que la escena terminara de acomodarse), queda mal para siempre,
-          tapando el piso entero con una textura oscura. Vuelve a recalcular cada frame (el default de
-          drei) para sacar esa variable; si esto lo arregla, se puede volver a cachear con más cuidado. */}
-      <ContactShadows position={[0, 0.02, 0]} opacity={0.45} scale={[FLOOR_W, FLOOR_D]} blur={2.4} far={3.5} resolution={512} />
+      {/* PRUEBA: ContactShadows sacado del todo (no solo el frames=1 de antes). La captura anterior
+          mostró el costado de la losa con la textura bien visible, pero la cara de arriba (que
+          ContactShadows tapa exactamente, mismo scale=[FLOOR_W, FLOOR_D]) seguía negra — eso descarta
+          el shader/la textura/el material y apunta de nuevo a ContactShadows, esta vez sacándolo
+          entero en vez de solo cambiarle "frames". */}
       {/* paredes */}
       <mesh position={[0, WALL_H / 2, -FLOOR_D / 2]} receiveShadow>
         <boxGeometry args={[FLOOR_W, WALL_H, 0.2]} />
