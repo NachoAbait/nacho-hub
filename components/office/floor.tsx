@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Group, Material, Mesh } from "three";
+import { CanvasTexture, Group, Material, Mesh, RepeatWrapping } from "three";
 import { ContactShadows, Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { AgentStatus, Tier } from "@/lib/agents";
 import { TIERS } from "@/lib/agents";
 import { FLOOR_D, FLOOR_W, WALL_H, floorLayout, type FloorTheme } from "@/lib/office/layout";
-import { woodTexture } from "@/lib/office/textures";
 import { Desk } from "@/components/office/desk";
 
 interface Props {
@@ -125,10 +124,23 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
     if (shown !== labelsShown) setLabelsShown(shown);
   });
   const total = layout.reduce((n, s) => n + s.desks.length, 0);
-  const wood = useMemo(
-    () => woodTexture(theme.floor, [7, 4.5], theme.id === "BNB" ? 2 : theme.id === "AgroScan" ? 5 : 8),
-    [theme.floor, theme.id],
-  );
+  const wood = useMemo(() => {
+    // PRUEBA TEMPORAL (03-12-2026): reemplazo la textura de madera por un cuadriculado trivial para
+    // aislar si el problema es el contenido de woodTexture() o la malla/posición del piso en sí.
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const ctx = c.getContext("2d")!;
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? "#e08a3c" : "#203050";
+        ctx.fillRect(x * 8, y * 8, 8, 8);
+      }
+    }
+    const t = new CanvasTexture(c);
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.repeat.set(7, 4.5);
+    return t;
+  }, [theme.floor, theme.id]);
 
   function clearFocus(e: ThreeEvent<MouseEvent>) {
     e.stopPropagation();
