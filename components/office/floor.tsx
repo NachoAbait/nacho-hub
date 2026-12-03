@@ -142,12 +142,15 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
         <boxGeometry args={[FLOOR_W, 0.4, FLOOR_D]} />
         <meshStandardMaterial color="#2a2118" roughness={0.9} />
       </mesh>
-      {/* Parquet laqueado: clearcoat simula la capa de laca brillante sobre la madera (pedido el
-          03-12-2026 — antes era un meshStandardMaterial mate, roughness 0.45, que a cámara cerca
-          se veía chato). El brillo real lo da el Environment de la escena reflejándose encima. */}
+      {/* OJO: acá hubo un intento de "laqueado" con meshPhysicalMaterial + clearcoat (03-12-2026) que
+          se revirtió — la alfombra (sin textura, mismo material base, misma luz) se ve bien en las
+          capturas, pero ESTE piso con textura sigue negro con o sin clearcoat. Eso apunta a que el
+          problema real está en la textura/el mapeo, no en el tipo de material — y sin ver el render
+          no puedo seguir adivinando qué parte específica falla. Vuelve a meshStandardMaterial (lo que
+          había) hasta poder verificarlo de verdad en un navegador. */}
       <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={clearFocus}>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
-        <meshPhysicalMaterial map={wood} roughness={0.22} metalness={0.05} clearcoat={0.7} clearcoatRoughness={0.2} />
+        <meshStandardMaterial map={wood} roughness={0.35} metalness={0.05} />
       </mesh>
       {/* Sombra de contacto bajo escritorios/sillas/plantas: nada en la escena se mueve, así que con
           frames={1} se calcula una sola vez (textura borrosa fija), no en cada frame — ayuda mucho a
