@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { applyCost } from "@/lib/agents/catalog-match";
+import { applyCost, resolveMargin } from "@/lib/agents/catalog-match";
 import type { SupplierRules } from "@/lib/agents/price-reader";
-import { nexios } from "@/lib/nexios";
 
 export interface PriceUpdateRow {
   id: string;
@@ -51,15 +50,7 @@ export async function confirmUpdate(db: SupabaseClient, id: string): Promise<{ c
   if (!u) throw new Error("No encontré esa interpretación");
 
   if (u.status === "detected" && (u.hub_product_id || u.nexios_catalog_id)) {
-    let margin: number | null = null;
-    if (u.nexios_catalog_id) {
-      const { data } = await nexios()?.from("price_catalog").select("margin_usd").eq("id", u.nexios_catalog_id).maybeSingle<{ margin_usd: number | null }>() ?? { data: null };
-      margin = data?.margin_usd == null ? null : Number(data.margin_usd);
-    }
-    if (margin == null && u.hub_product_id) {
-      const { data } = await db.from("products").select("margin_usd").eq("id", u.hub_product_id).maybeSingle<{ margin_usd: number | null }>();
-      margin = data?.margin_usd == null ? null : Number(data.margin_usd);
-    }
+    const margin = await resolveMargin(db, { nexiosId: u.nexios_catalog_id, hubId: u.hub_product_id });
     const r = await applyCost(db, { nexios_id: u.nexios_catalog_id, hub_id: u.hub_product_id, margin_usd: margin }, u.detected_cost_usd);
     await db
       .from("price_updates")
@@ -89,15 +80,7 @@ export async function confirmAllUpdates(db: SupabaseClient, today: string): Prom
   const categories = new Set<string>();
   for (const u of rows ?? []) {
     if (!u.hub_product_id && !u.nexios_catalog_id) continue;
-    let margin: number | null = null;
-    if (u.nexios_catalog_id) {
-      const { data } = await nexios()?.from("price_catalog").select("margin_usd").eq("id", u.nexios_catalog_id).maybeSingle<{ margin_usd: number | null }>() ?? { data: null };
-      margin = data?.margin_usd == null ? null : Number(data.margin_usd);
-    }
-    if (margin == null && u.hub_product_id) {
-      const { data } = await db.from("products").select("margin_usd").eq("id", u.hub_product_id).maybeSingle<{ margin_usd: number | null }>();
-      margin = data?.margin_usd == null ? null : Number(data.margin_usd);
-    }
+    const margin = await resolveMargin(db, { nexiosId: u.nexios_catalog_id, hubId: u.hub_product_id });
     const r = await applyCost(db, { nexios_id: u.nexios_catalog_id, hub_id: u.hub_product_id, margin_usd: margin }, u.detected_cost_usd);
     await db
       .from("price_updates")
@@ -128,15 +111,7 @@ export async function correctUpdate(db: SupabaseClient, id: string, listedUnitPr
   let newPrice: number | null = null;
   let status = u.status;
   if (u.hub_product_id || u.nexios_catalog_id) {
-    let margin: number | null = null;
-    if (u.nexios_catalog_id) {
-      const { data } = await nexios()?.from("price_catalog").select("margin_usd").eq("id", u.nexios_catalog_id).maybeSingle<{ margin_usd: number | null }>() ?? { data: null };
-      margin = data?.margin_usd == null ? null : Number(data.margin_usd);
-    }
-    if (margin == null && u.hub_product_id) {
-      const { data } = await db.from("products").select("margin_usd").eq("id", u.hub_product_id).maybeSingle<{ margin_usd: number | null }>();
-      margin = data?.margin_usd == null ? null : Number(data.margin_usd);
-    }
+    const margin = await resolveMargin(db, { nexiosId: u.nexios_catalog_id, hubId: u.hub_product_id });
     const r = await applyCost(db, { nexios_id: u.nexios_catalog_id, hub_id: u.hub_product_id, margin_usd: margin }, cost);
     newPrice = r.newPrice;
     status = r.status;

@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { applyCost, entryKey } from "@/lib/agents/catalog-match";
-import { nexios } from "@/lib/nexios";
+import { applyCost, entryKey, resolveMargin } from "@/lib/agents/catalog-match";
 import type { Category } from "@/lib/types";
 
 export interface ComparisonQuote {
@@ -177,16 +176,7 @@ export async function selectSupplierForProduct(
     .single<{ id: string; hub_product_id: string | null; nexios_catalog_id: string | null }>();
   if (!u) throw new Error("No encontré esa recomendación");
 
-  let margin: number | null = null;
-  if (u.nexios_catalog_id) {
-    const { data } = (await nexios()?.from("price_catalog").select("margin_usd").eq("id", u.nexios_catalog_id).maybeSingle<{ margin_usd: number | null }>()) ?? { data: null };
-    margin = data?.margin_usd == null ? null : Number(data.margin_usd);
-  }
-  if (margin == null && u.hub_product_id) {
-    const { data } = await db.from("products").select("margin_usd").eq("id", u.hub_product_id).maybeSingle<{ margin_usd: number | null }>();
-    margin = data?.margin_usd == null ? null : Number(data.margin_usd);
-  }
-
+  const margin = await resolveMargin(db, { nexiosId: u.nexios_catalog_id, hubId: u.hub_product_id });
   const r = await applyCost(db, { nexios_id: u.nexios_catalog_id, hub_id: u.hub_product_id, margin_usd: margin }, quote.cost);
 
   await db

@@ -210,6 +210,28 @@ export function needsReview(opts: { pricingBasis: string; confidence: number; pr
   return swing > AUTO_CONFIRM_MAX_SWING_PCT;
 }
 
+/**
+ * Margen de un producto ya matcheado: NexiOS primero (fuente de verdad), el hub si NexiOS no lo
+ * tiene. Repetido igual en 4 lugares hasta el 03-12-2026 (price-review.ts ×3, price-comparison.ts
+ * ×1) — cualquier cambio futuro a "de dónde sale el margen" se hacía en los 4 por separado, con
+ * riesgo real de que uno se desactualizara y quedara dando un precio distinto al resto.
+ */
+export async function resolveMargin(
+  db: SupabaseClient,
+  entry: { nexiosId: string | null; hubId: string | null },
+): Promise<number | null> {
+  if (entry.nexiosId) {
+    const { nexios } = await import("@/lib/nexios");
+    const { data } = (await nexios()?.from("price_catalog").select("margin_usd").eq("id", entry.nexiosId).maybeSingle<{ margin_usd: number | null }>()) ?? { data: null };
+    if (data?.margin_usd != null) return Number(data.margin_usd);
+  }
+  if (entry.hubId) {
+    const { data } = await db.from("products").select("margin_usd").eq("id", entry.hubId).maybeSingle<{ margin_usd: number | null }>();
+    if (data?.margin_usd != null) return Number(data.margin_usd);
+  }
+  return null;
+}
+
 /** Aplica un costo: NexiOS primero (fuente de verdad), después el hub. Precio = costo + margen. */
 export async function applyCost(
   db: SupabaseClient,
