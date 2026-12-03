@@ -164,7 +164,7 @@ export function Desk({ agent, status, position, deskColor, accent, selected, see
       </group>
       {/* agente */}
       <group position={[0, 0, -0.8]}>
-        <Character tier={agent.tier} status={status} seed={seed} />
+        <Character tier={agent.tier} status={status} seed={seed} visible={visible} />
       </group>
       {/* halo de selección */}
       {(selected || hover) && (

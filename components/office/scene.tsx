@@ -23,12 +23,16 @@ export default function Scene({ view, focus, statuses, selectedId, onSelect, onF
       shadows
       dpr={[1, 1.75]}
       camera={{ fov: 30, near: 0.5, far: 200, position: [20, 15, 23] }}
-      gl={{ antialias: true }}
+      // Sin antialias acá: el EffectComposer de abajo ya hace multisampling (AA) — tenerlos los dos
+      // a la vez era pagar el antialias dos veces por frame sin ganar nada visible.
+      gl={{ antialias: false }}
       onPointerMissed={() => onSelect(null)}
     >
       <color attach="background" args={["#0a0b10"]} />
       <fog attach="fog" args={["#0a0b10", 70, 130]} />
-      <SoftShadows size={18} samples={12} focus={0.6} />
+      {/* samples más bajo: con el estilo lowpoly de la oficina no se nota la diferencia contra las
+          sombras suaves, y es de las cosas más caras por frame de toda la escena. */}
+      <SoftShadows size={18} samples={7} focus={0.6} />
       <Environment preset="city" environmentIntensity={0.35} />
       <hemisphereLight args={["#ffffff", "#30261a", 0.35]} />
       <ambientLight intensity={0.25} />
@@ -36,7 +40,7 @@ export default function Scene({ view, focus, statuses, selectedId, onSelect, onF
         position={[12, 24, 10]}
         intensity={1.5}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[1536, 1536]}
         shadow-bias={-0.0002}
         shadow-camera-left={-24}
         shadow-camera-right={24}

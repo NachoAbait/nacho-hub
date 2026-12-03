@@ -20,6 +20,10 @@ interface Props {
   status: AgentStatus;
   /** Desfase y variación de aspecto. */
   seed: number;
+  /** El piso de este personaje está oculto (otra vista, u otro piso en foco): no vale la pena
+   * calcular su pose cada frame si nadie lo puede ver. Con hasta ~19 agentes por piso en 3 pisos,
+   * sin este corte los dos pisos invisibles seguían haciendo toda la trigonometría de la pose igual. */
+  visible: boolean;
 }
 
 /** Pose objetivo por estado: inclinación del torso, cabeza y brazos (radianes). */
@@ -31,7 +35,7 @@ const POSE: Record<AgentStatus, { torso: number; head: number; arms: number; typ
 };
 
 /** Muñeco low-poly sentado, mirando a +z. La animación depende del estado. */
-export function Character({ tier, status, seed }: Props) {
+export function Character({ tier, status, seed, visible }: Props) {
   const leftArm = useRef<Group>(null);
   const rightArm = useRef<Group>(null);
   const head = useRef<Group>(null);
@@ -44,6 +48,7 @@ export function Character({ tier, status, seed }: Props) {
   }, [seed]);
 
   useFrame(({ clock }, delta) => {
+    if (!visible) return;
     const t = clock.getElapsedTime();
     const pose = POSE[status];
     const k = 1 - Math.exp(-delta * 4); // suavizado hacia la pose objetivo

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Group, Material, Mesh } from "three";
-import { Html } from "@react-three/drei";
+import { ContactShadows, Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { AgentStatus, Tier } from "@/lib/agents";
 import { TIERS } from "@/lib/agents";
@@ -145,6 +145,10 @@ export function Floor({ theme, statuses, selectedId, focusedTier, focusedAgentId
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
         <meshStandardMaterial map={wood} roughness={0.45} metalness={0.05} />
       </mesh>
+      {/* Sombra de contacto bajo escritorios/sillas/plantas: nada en la escena se mueve, así que con
+          frames={1} se calcula una sola vez (textura borrosa fija), no en cada frame — ayuda mucho a
+          "asentar" los objetos sobre el piso sin costo permanente. */}
+      <ContactShadows position={[0, 0.02, 0]} opacity={0.45} scale={[FLOOR_W, FLOOR_D]} blur={2.4} far={3.5} resolution={512} frames={1} />
       {/* paredes */}
       <mesh position={[0, WALL_H / 2, -FLOOR_D / 2]} receiveShadow>
         <boxGeometry args={[FLOOR_W, WALL_H, 0.2]} />

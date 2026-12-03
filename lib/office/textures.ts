@@ -20,6 +20,19 @@ function shade([r, g, b]: [number, number, number], k: number): string {
   return `rgb(${Math.min(255, r * k) | 0}, ${Math.min(255, g * k) | 0}, ${Math.min(255, b * k) | 0})`;
 }
 
+// Cache por combinación de parámetros: el color de escritorio (y el accent de pantalla) se repite
+// IGUAL para todos los escritorios de un piso — sin esto, cada uno de los ~15-19 escritorios dibujaba
+// de nuevo en un canvas 1024×1024 el mismo parquet en el montaje inicial, todos para terminar con el
+// mismo resultado en píxeles.
+const cache = new Map<string, CanvasTexture>();
+function cached(key: string, build: () => CanvasTexture): CanvasTexture {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const t = build();
+  cache.set(key, t);
+  return t;
+}
+
 function texture(canvas: HTMLCanvasElement, repeat: [number, number]): CanvasTexture {
   const t = new CanvasTexture(canvas);
   t.colorSpace = SRGBColorSpace;
@@ -31,6 +44,10 @@ function texture(canvas: HTMLCanvasElement, repeat: [number, number]): CanvasTex
 
 /** Parquet: tablones desfasados con veta y variación de tono. */
 export function woodTexture(baseHex: string, repeat: [number, number], seed = 1): CanvasTexture {
+  return cached(`wood|${baseHex}|${repeat.join(",")}|${seed}`, () => buildWoodTexture(baseHex, repeat, seed));
+}
+
+function buildWoodTexture(baseHex: string, repeat: [number, number], seed: number): CanvasTexture {
   const size = 1024;
   const c = document.createElement("canvas");
   c.width = c.height = size;
@@ -73,6 +90,10 @@ export function woodTexture(baseHex: string, repeat: [number, number], seed = 1)
 
 /** Ciudad de noche para las ventanas: edificios con ventanitas encendidas. */
 export function cityTexture(seed = 7): CanvasTexture {
+  return cached(`city|${seed}`, () => buildCityTexture(seed));
+}
+
+function buildCityTexture(seed: number): CanvasTexture {
   const w = 1024;
   const h = 512;
   const c = document.createElement("canvas");
@@ -120,6 +141,10 @@ export function cityTexture(seed = 7): CanvasTexture {
 
 /** Pantalla de monitor: fondo oscuro con un "dashboard" de barras y líneas. */
 export function screenTexture(accentHex: string, seed = 3): CanvasTexture {
+  return cached(`screen|${accentHex}|${seed}`, () => buildScreenTexture(accentHex, seed));
+}
+
+function buildScreenTexture(accentHex: string, seed: number): CanvasTexture {
   const w = 512;
   const h = 320;
   const c = document.createElement("canvas");
