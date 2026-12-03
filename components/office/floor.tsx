@@ -158,9 +158,11 @@ export function Floor({ theme, statuses, statusDetail, selectedId, focusedTier, 
       {/* losa + parquet */}
       <mesh position={[0, -0.2, 0]} receiveShadow onClick={clearFocus}>
         <boxGeometry args={[FLOOR_W, 0.4, FLOOR_D]} />
-        <meshStandardMaterial color="#2a2118" roughness={0.9} />
+        {/* PRUEBA: el mismo mapa en una boxGeometry en vez de planeGeometry, mismo tamaño/posición. */}
+        <meshBasicMaterial map={wood} />
       </mesh>
-      <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={clearFocus}>
+      {/* PRUEBA: escondido para que se vea el techo de la box de arriba sin que lo tape. */}
+      <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} onClick={clearFocus} visible={false}>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
         <meshBasicMaterial map={wood} />
       </mesh>
