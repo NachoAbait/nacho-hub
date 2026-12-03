@@ -77,9 +77,23 @@ export const copyWriter: AgentModule = {
       };
     }
 
+    // El precio de la historia queda congelado en snapshot_json al momento en que Nico la armó. Si
+    // un proveedor recotiza más tarde ese mismo día (o Nico la regeneró a mano por otro motivo) y
+    // Facundo corre después con el precio viejo, el caption sale con un precio que el catálogo ya no
+    // tiene — se re-chequea acá contra products antes de escribir una sola palabra.
+    const allIds = todays.flatMap((b) => b.snapshot_json.products.map((p) => p.id));
+    const livePriceById = new Map<string, number>();
+    if (allIds.length) {
+      const { data: live } = await ctx.db.from("products").select("id, price_usd").in("id", allIds);
+      for (const p of live ?? []) if (p.price_usd != null) livePriceById.set(p.id, Number(p.price_usd));
+    }
+
     const productsText = todays
       .map((b) => {
-        const lines = b.snapshot_json.products.map((p) => `  - ${p.model}${p.capacity ? ` ${p.capacity}` : ""}: US$ ${p.price_usd}`);
+        const lines = b.snapshot_json.products.map((p) => {
+          const price = livePriceById.get(p.id) ?? p.price_usd;
+          return `  - ${p.model}${p.capacity ? ` ${p.capacity}` : ""}: US$ ${price}`;
+        });
         return `### ${CATEGORY_LABEL[b.category]}\n${lines.join("\n")}`;
       })
       .join("\n\n");
@@ -98,7 +112,10 @@ export const copyWriter: AgentModule = {
       prompt,
       schema: CaptionsSchema,
       usage: ctx.usage,
-      maxTokens: 2500,
+      // Con 7 categorías activas (lo normal hoy) esto es 1 título + 2 variantes + hashtags por cada
+      // una — 2500 se quedaba corto y el JSON llegaba cortado a mitad de una variante ("Unterminated
+      // string"), probado en vivo el 03-12-2026. Con 7 categorías reales entró holgado en 4500.
+      maxTokens: 4500,
     });
 
     return {
