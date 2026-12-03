@@ -1,10 +1,11 @@
 import { z } from "zod";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AgentModule } from "@/lib/agents/runtime";
 import { askJson } from "@/lib/claude";
 import { systemPrompt } from "@/lib/agents/skills";
 import { listPendingSenders, saveDraftReply, type PendingSender } from "@/lib/suppliers";
 import { CATEGORY_LABEL, type Category } from "@/lib/types";
+import { catalogModelText, DEVICE_TO_CATEGORY, fetchCatalog, nexiosAvailable } from "@/lib/nexios";
+import { displayModel } from "@/lib/designer/sync";
 
 const DraftSchema = z.object({
   classification: z.enum(["rutinario", "venta_caliente", "derivar"]),
@@ -12,28 +13,26 @@ const DraftSchema = z.object({
   reply: z.string().nullable(),
 });
 
-interface CatalogRow {
-  category: Category;
-  model: string;
-  capacity: string | null;
-  price_usd: number;
-}
-
-async function catalogText(db: SupabaseClient): Promise<string> {
-  const { data } = await db
-    .from("products")
-    .select("category, model, capacity, price_usd")
-    .eq("is_active", true)
-    .eq("context", "BNB")
-    .order("category")
-    .order("display_order")
-    .returns<CatalogRow[]>();
-  if (!data?.length) return "(no hay catálogo activo cargado: si preguntan precio, no inventes ninguno)";
+/**
+ * Catálogo VIVO desde NexiOS, no el espejo de productos del hub. El espejo (`products`) solo se
+ * resincroniza entero una vez al día (la corrida de Nico) o cuando Bruno da de alta algo nuevo — un
+ * cambio de costo sin alta nueva podía dejarlo con un precio de hasta 24hs de vieja mientras el
+ * catálogo real ya tenía otro. Como el bot de clientes (customer-bot.ts), que lee NexiOS directo por
+ * la misma razón. El borrador lo revisa Nacho antes de mandarlo, pero igual no tiene sentido que le
+ * muestre un precio que el catálogo real ya no tiene.
+ */
+async function catalogText(): Promise<string> {
+  if (!nexiosAvailable()) return "(no hay catálogo activo cargado: si preguntan precio, no inventes ninguno)";
+  const catalog = await fetchCatalog();
+  if (!catalog?.length) return "(no hay catálogo activo cargado: si preguntan precio, no inventes ninguno)";
   const byCategory = new Map<Category, string[]>();
-  for (const p of data) {
-    const list = byCategory.get(p.category) ?? [];
-    list.push(`${p.model}${p.capacity ? ` ${p.capacity}` : ""}: US$ ${Number(p.price_usd)}`);
-    byCategory.set(p.category, list);
+  for (const r of catalog) {
+    const cat = DEVICE_TO_CATEGORY[r.device_type];
+    if (!cat || r.price_usd == null) continue;
+    const list = byCategory.get(cat) ?? [];
+    const name = displayModel(r.device_type, catalogModelText(r));
+    list.push(`${name}${r.capacity ? ` ${r.capacity}` : ""}: US$ ${r.price_usd}`);
+    byCategory.set(cat, list);
   }
   return [...byCategory.entries()].map(([cat, items]) => `### ${CATEGORY_LABEL[cat]}\n${items.join("\n")}`).join("\n\n");
 }
@@ -53,14 +52,14 @@ function needsDraft(p: PendingSender): boolean {
 export const dmHandler: AgentModule = {
   id: "dm-handler",
   contexts: ["BNB"],
-  requiredEnv: ["ANTHROPIC_API_KEY"],
+  requiredEnv: ["ANTHROPIC_API_KEY", "NEXIOS_SUPABASE_SERVICE_ROLE_KEY"],
   async run(ctx) {
     const pending = (await listPendingSenders(ctx.db)).filter(needsDraft);
     if (!pending.length) {
       return { markdown: `# DM Handler · ${ctx.today}\n\nNo hay consultas nuevas sin borrador.`, summary: "sin consultas nuevas", data: {} };
     }
 
-    const catalog = await catalogText(ctx.db);
+    const catalog = await catalogText();
     let hot = 0;
     let derivar = 0;
     let rutinario = 0;
