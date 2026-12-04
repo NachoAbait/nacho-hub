@@ -120,7 +120,8 @@ export interface PendingSender {
   messages_count: number;
   first_seen_at: string;
   last_seen_at: string;
-  /** Lo que preparó Micaela (DM Handler) para este mensaje; nunca se manda solo. */
+  /** Borrador que preparaba Micaela (DM Handler, dado de baja el 04-12-2026 — Fede atiende WhatsApp
+   *  directo). Campos dormidos: nadie los escribe más, quedan por si se retoma más adelante. */
   draft_reply: string | null;
   draft_classification: DmClassification | null;
   draft_note: string | null;

@@ -14,7 +14,6 @@ import { contentCreator } from "@/lib/agents/content-creator";
 import { copyWriter } from "@/lib/agents/copy-writer";
 import { chiefOfStaff } from "@/lib/agents/chief-of-staff";
 import { globalAnalyst } from "@/lib/agents/global-analyst";
-import { dmHandler } from "@/lib/agents/dm-handler";
 import { videoEditor } from "@/lib/agents/video-editor";
 
 /**
@@ -35,7 +34,6 @@ const MODULES: AgentModule[] = [
   designer,
   contentCreator,
   copyWriter,
-  dmHandler,
   videoEditor,
   chiefOfStaff,
   globalAnalyst,

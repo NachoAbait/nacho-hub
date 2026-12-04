@@ -4,8 +4,11 @@ import { reportsToday, latestReport } from "@/lib/agents/runtime";
 import { askJson } from "@/lib/claude";
 import { systemPrompt } from "@/lib/agents/skills";
 import { AGENTS } from "@/lib/agents";
+import { fetchPreOwnedUnits } from "@/lib/nexios";
 
 const IdeaSchema = z.object({
+  /** Solo BNB: a qué eje pertenece (sellados/usados/oficina, 04-12-2026). AgroScan no lo usa todavía. */
+  bucket: z.enum(["sellados", "usados", "oficina"]).optional(),
   format: z.string(),
   hook: z.string(),
   steps: z.array(z.string()).length(3),
@@ -13,6 +16,17 @@ const IdeaSchema = z.object({
   needs: z.string(),
 });
 const IdeasSchema = z.object({ context: z.string(), ideas: z.array(IdeaSchema).length(3) });
+
+/** Resumen corto del stock de usados de HOY, para que la idea de "usados" tenga datos reales y no
+ *  invente batería ni precio. Null si no hay nada disponible o si no hay conexión con NexiOS. */
+async function usadosDisponiblesHoy(): Promise<string | null> {
+  const unidades = await fetchPreOwnedUnits();
+  if (!unidades || unidades.length === 0) return null;
+  const lineas = unidades
+    .slice(0, 12)
+    .map((u) => `  - ${u.device_type} ${u.model}${u.capacity ? ` ${u.capacity}` : ""}${u.color ? `, ${u.color}` : ""}: US$ ${u.price_usd}${u.battery_pct != null ? `, batería ${u.battery_pct}%` : ""}`);
+  return `${unidades.length} usados disponibles hoy (muestra):\n${lineas.join("\n")}`;
+}
 
 /**
  * Content Creator (Agustina): 3 ideas de contenido por día, basadas en lo que pasó
@@ -37,6 +51,15 @@ export const contentCreator: AgentModule = {
       .join("\n\n---\n\n");
 
     const previous = await latestReport(ctx.db, "content-creator", ctx.context);
+    const esBNB = ctx.context === "BNB";
+    const usados = esBNB ? await usadosDisponiblesHoy() : null;
+
+    const pedidoIdeas = esBNB
+      ? `Dame exactamente 3 ideas de contenido de hoy, una por cada eje y en este orden: "sellados", "usados", "oficina" (campo "bucket" en cada una). ` +
+        `La de "sellados" se basa en lo que reportaron los otros agentes arriba. La de "usados" se basa en el stock de usados de hoy que te paso abajo — si no hay stock, hacé una idea de todos modos (ej. plan canje, "reservá antes de que se termine") pero sin inventar un modelo o precio puntual. La de "oficina" es siempre un guion para que Nacho la grabe él (nunca asumas que ya hay foto o video). ` +
+        `Cada una con formato, gancho, guion en exactamente 3 pasos, llamada a la acción, y qué se necesita para grabarla.\n\n` +
+        `Stock de usados de hoy:\n${usados ?? "(sin usados disponibles hoy)"}`
+      : `Dame las 3 ideas de contenido de hoy, cada una con formato, gancho, guion en exactamente 3 pasos, llamada a la acción, y qué se necesita para grabarla.`;
 
     const prompt =
       `Contexto: ${ctx.context}. Hoy es ${ctx.today}.\n\n` +
@@ -45,7 +68,7 @@ export const contentCreator: AgentModule = {
       (previous?.raw_data_json
         ? `Las ideas que ya diste la última vez (no las repitas): ${JSON.stringify(previous.raw_data_json)}\n\n`
         : "") +
-      `Dame las 3 ideas de contenido de hoy, cada una con formato, gancho, guion en exactamente 3 pasos, llamada a la acción, y qué se necesita para grabarla.`;
+      pedidoIdeas;
 
     const result = await askJson({
       agent: "content-creator",
@@ -58,7 +81,7 @@ export const contentCreator: AgentModule = {
     });
 
     const markdown = result.ideas
-      .map((idea, i) => `## ${i + 1}. ${idea.format}\n**Gancho:** ${idea.hook}\n\n${idea.steps.map((s, j) => `${j + 1}. ${s}`).join("\n")}\n\n**CTA:** ${idea.cta}\n**Necesitás:** ${idea.needs}`)
+      .map((idea, i) => `## ${i + 1}. ${idea.bucket ? `[${idea.bucket}] ` : ""}${idea.format}\n**Gancho:** ${idea.hook}\n\n${idea.steps.map((s, j) => `${j + 1}. ${s}`).join("\n")}\n\n**CTA:** ${idea.cta}\n**Necesitás:** ${idea.needs}`)
       .join("\n\n");
 
     return {

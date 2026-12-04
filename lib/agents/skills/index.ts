@@ -14,7 +14,6 @@ import { ADS_ANALYST } from "./ads-analyst";
 import { STOCK_ANALYST } from "./stock-analyst";
 import { CONTENT_CREATOR } from "./content-creator";
 import { COPY_WRITER } from "./copy-writer";
-import { DM_HANDLER } from "./dm-handler";
 import { CHIEF_OF_STAFF } from "./chief-of-staff";
 import { GLOBAL_ANALYST } from "./global-analyst";
 
@@ -57,7 +56,6 @@ const SKILLS: Record<string, string> = {
   "stock-analyst": STOCK_ANALYST,
   "content-creator": CONTENT_CREATOR,
   "copy-writer": COPY_WRITER,
-  "dm-handler": DM_HANDLER,
   "chief-of-staff": CHIEF_OF_STAFF,
   "global-analyst": GLOBAL_ANALYST,
 };

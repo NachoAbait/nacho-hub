@@ -69,8 +69,6 @@ export const AGENTS: AgentDef[] = [
     description: "3 ideas diarias de posts, reels y stories, basadas en lo que pasó hoy en el negocio." },
   { id: "copy-writer", task: "Escribe captions y respuestas", persona: "Facundo", name: "Copy Writer", tier: "creators", contexts: ["BNB", "AgroScan"], phase: 3, live: true,
     description: "Captions para las historias del día (BNB) o para una funcionalidad real de AgroScan." },
-  { id: "dm-handler", task: "Prepara respuestas a clientes", persona: "Micaela", name: "DM Handler", tier: "creators", contexts: ["BNB"], phase: 3, live: true,
-    description: "Clasifica y redacta un borrador para cada consulta de cliente por WhatsApp. Nunca manda nada: lo aprobás vos desde el panel de Lucas." },
   { id: "video-editor", task: "Edita los clips que grabás", persona: "Franco", name: "Video Editor", tier: "creators", contexts: ["BNB"], phase: 3, live: true,
     description: "Mira la carpeta de Drive donde subís tus clips, le pone fondo difuminado y una caja flotante con el producto, y deja el reel editado listo. Sin subtítulos ni sincronizar el producto a un momento exacto todavía (fase 2)." },
 
@@ -135,7 +133,6 @@ export const REGISTERED_AGENT_IDS = [
   "ads-scout",
   "content-creator",
   "copy-writer",
-  "dm-handler",
   "chief-of-staff",
   "global-analyst",
   "designer",

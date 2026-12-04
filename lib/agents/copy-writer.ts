@@ -3,6 +3,7 @@ import type { AgentModule } from "@/lib/agents/runtime";
 import { askJson } from "@/lib/claude";
 import { systemPrompt } from "@/lib/agents/skills";
 import { CATEGORY_LABEL, type Banner } from "@/lib/types";
+import { fetchPreOwnedUnits } from "@/lib/nexios";
 
 const AGROSCAN_FEATURES = [
   "carga de pesadas y sanidad por WhatsApp, sin planillas",
@@ -12,14 +13,30 @@ const AGROSCAN_FEATURES = [
 ];
 
 const VariantSchema = z.object({ label: z.enum(["corta", "completa"]), text: z.string(), hashtags: z.array(z.string()) });
-const CaptionSetSchema = z.object({ title: z.string(), variants: z.array(VariantSchema).length(2) });
+const CaptionSetSchema = z.object({
+  /** Solo BNB: a qué eje pertenece (sellados/usados, 04-12-2026). AgroScan no lo usa. */
+  bucket: z.enum(["sellados", "usados"]).optional(),
+  title: z.string(),
+  variants: z.array(VariantSchema).length(2),
+});
 const CaptionsSchema = z.object({ sets: z.array(CaptionSetSchema) });
 export type CaptionSet = z.infer<typeof CaptionSetSchema>;
 
 function toMarkdown(sets: CaptionSet[]): string {
   return sets
-    .map((s) => `## ${s.title}\n\n` + s.variants.map((v) => `### ${v.label}\n\n${v.text}\n\n${v.hashtags.map((h) => `#${h}`).join(" ")}`).join("\n\n"))
+    .map((s) => `## ${s.bucket ? `[${s.bucket}] ` : ""}${s.title}\n\n` + s.variants.map((v) => `### ${v.label}\n\n${v.text}\n\n${v.hashtags.map((h) => `#${h}`).join(" ")}`).join("\n\n"))
     .join("\n\n---\n\n");
+}
+
+/** Mismo resumen de usados que arma Agustina (content-creator.ts) — acá también hace falta grounding
+ *  real para no inventar batería ni precio en el caption de "usados". */
+async function usadosDisponiblesHoy(): Promise<string | null> {
+  const unidades = await fetchPreOwnedUnits();
+  if (!unidades || unidades.length === 0) return null;
+  const lineas = unidades
+    .slice(0, 12)
+    .map((u) => `  - ${u.device_type} ${u.model}${u.capacity ? ` ${u.capacity}` : ""}${u.color ? `, ${u.color}` : ""}: US$ ${u.price_usd}${u.battery_pct != null ? `, batería ${u.battery_pct}%` : ""}`);
+  return `${unidades.length} usados disponibles hoy (muestra):\n${lineas.join("\n")}`;
 }
 
 /**
@@ -68,11 +85,12 @@ export const copyWriter: AgentModule = {
 
     const seenCategory = new Set<string>();
     const todays = (banners ?? []).filter((b) => (seenCategory.has(b.category) ? false : (seenCategory.add(b.category), true)));
+    const usados = await usadosDisponiblesHoy();
 
-    if (!todays.length) {
+    if (!todays.length && !usados) {
       return {
-        markdown: `# Copy del día · BNB\n\nTodavía no hay historias armadas hoy (Nico no corrió o no tiene productos activos). No tengo datos reales para escribir captions sin inventar precios.`,
-        summary: "sin historias hoy, no escribió nada",
+        markdown: `# Copy del día · BNB\n\nTodavía no hay historias de sellados armadas hoy (Nico no corrió o no tiene productos activos), y tampoco hay usados disponibles. No tengo datos reales para escribir captions sin inventar precios.`,
+        summary: "sin datos hoy, no escribió nada",
         data: { sets: [] },
         empty: true,
       };
@@ -108,12 +126,20 @@ export const copyWriter: AgentModule = {
 
     const prompt =
       `Contexto: BNB. Hoy es ${ctx.today}.\n\n` +
-      `Estas son las historias que Nico ya armó hoy. Te paso el detalle completo de cada una (productos y precios ` +
-      `exactos) solo como dato real para que no inventes ni mencionés un precio equivocado si elegís nombrar uno:\n\n${productsText}\n\n` +
-      `Escribí los captions para acompañar estas historias en el feed y en WhatsApp. Un set por categoría con historia ` +
-      `nueva (title: el nombre de la categoría), cada uno con las dos variantes (corta y completa). La imagen de la ` +
-      `historia ya muestra cada modelo con su precio: el caption NO repite esa lista (regla 6 del playbook). Como mucho ` +
-      `mencioná el precio más bajo de la categoría como ancla, o destacá un modelo puntual. Usá solo estos precios, no inventes ninguno.`;
+      (todays.length
+        ? `Estas son las historias de SELLADOS que Nico ya armó hoy. Te paso el detalle completo de cada una (productos y ` +
+          `precios exactos) solo como dato real para que no inventes ni mencionés un precio equivocado si elegís nombrar uno:\n\n${productsText}\n\n` +
+          `Escribí un set de captions por categoría con historia nueva (bucket: "sellados", title: el nombre de la ` +
+          `categoría), cada uno con las dos variantes (corta y completa). La imagen de la historia ya muestra cada modelo ` +
+          `con su precio: el caption NO repite esa lista (regla 6 del playbook). Como mucho mencioná el precio más bajo de ` +
+          `la categoría como ancla, o destacá un modelo puntual. Usá solo estos precios, no inventes ninguno.\n\n`
+        : `Hoy no hay historias de sellados nuevas (Nico no corrió o no tiene productos activos): no escribas ningún set de "sellados".\n\n`) +
+      (usados
+        ? `Stock de USADOS disponible hoy (dato real, no inventes nada que no esté acá):\n\n${usados}\n\n` +
+          `Escribí UN set de captions para usados (bucket: "usados", title: ej. "Usados disponibles hoy"), con las dos ` +
+          `variantes. El ángulo es confianza (revisado, garantía, batería real), no catálogo de precios: no listes cada ` +
+          `unidad, como mucho mencioná una puntual o el precio más bajo como ancla.`
+        : `No hay usados disponibles hoy: no escribas ningún set de "usados".`);
 
     const result = await askJson({
       agent: "copy-writer",
@@ -122,15 +148,18 @@ export const copyWriter: AgentModule = {
       prompt,
       schema: CaptionsSchema,
       usage: ctx.usage,
-      // Con 7 categorías activas (lo normal hoy) esto es 1 título + 2 variantes + hashtags por cada
-      // una — 2500 se quedaba corto y el JSON llegaba cortado a mitad de una variante ("Unterminated
-      // string"), probado en vivo el 03-12-2026. Con 7 categorías reales entró holgado en 4500.
-      maxTokens: 4500,
+      // Con 7 categorías de sellados + 1 de usados (lo normal hoy) esto es 1 título + 2 variantes +
+      // hashtags por cada una — 2500 se quedaba corto con 7 categorías solas (probado el 03-12-2026);
+      // sumar usados pide un poco más de margen.
+      maxTokens: 5000,
     });
+
+    const sellados = result.sets.filter((s) => s.bucket !== "usados").length;
+    const usadosSets = result.sets.filter((s) => s.bucket === "usados").length;
 
     return {
       markdown: toMarkdown(result.sets),
-      summary: `captions para ${todays.length} ${todays.length === 1 ? "categoría" : "categorías"}`,
+      summary: `captions: ${sellados} ${sellados === 1 ? "categoría" : "categorías"} de sellados${usadosSets ? " + usados" : ""}`,
       data: { categories: todays.map((b) => b.category), sets: result.sets },
     };
   },
