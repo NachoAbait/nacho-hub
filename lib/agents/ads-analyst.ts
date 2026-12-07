@@ -15,11 +15,14 @@ import { getAdAccount, getInsights, listCampaigns, type AdMetrics } from "@/lib/
  *    pauta). Repasa todo el historial de la cuenta para ver qué anuncios trajeron conversaciones
  *    más baratas y con eso proponer con qué relanzar.
  *
- * TODAVÍA NO ESTÁ REGISTRADO en lib/agents/registry.ts: falta que Nacho cargue META_ADS_TOKEN y
- * META_AD_ACCOUNT_ID. Se escribió contra la documentación de la API, sin poder probarlo con una
- * cuenta real — antes de registrarlo hay que correrlo una vez a mano y mirar los números contra
- * el Administrador de Anuncios.
+ * Probado el 06-12-2026 contra la cuenta real (publi 1) y registrado. META_ADS_TOKEN y
+ * META_AD_ACCOUNT_ID viven en .env.local / las env vars de Vercel, no en el repo.
  */
+
+/** Margen bruto real por equipo vendido (confirmado por Nacho el 06-12-2026, varía según el
+ * equipo). Sin esto, Claude termina inventando un número propio para juzgar qué costo por
+ * conversación es tolerable — ya pasó una vez con "US$80 a 150". */
+const MARGIN_LINE = "Margen bruto real por equipo vendido: US$80 a US$100 (varía según el equipo, es aproximado). No inventes otro número de margen: usá este.";
 
 function shiftDays(ymd: string, days: number): string {
   const d = new Date(`${ymd}T12:00:00Z`);
@@ -75,15 +78,17 @@ export const adsAnalyst: AgentModule = {
       const top = history.slice(0, 40);
       const prompt =
         accountWarning +
-        `No hay ningún anuncio con gasto en los últimos 7 días (${since} a ${until}): la pauta está apagada. ` +
+        MARGIN_LINE +
+        `\n\nNo hay ningún anuncio con gasto en los últimos 7 días (${since} a ${until}): la pauta está apagada. ` +
         `Campañas en la cuenta: ${campaigns.length}, activas hoy: ${active.length}.\n\n` +
         `Historial completo de la cuenta "${account.name}" (moneda ${cur}), ya calculado — no inventes números:\n` +
         `Gasto total histórico: ${money(t.spend, cur)}. Conversaciones iniciadas: ${t.conversations}. Costo por conversación promedio: ${money(t.costPerConversation, cur)}.\n\n` +
         `Los ${top.length} anuncios con más gasto (de ${history.length}):\n${top.map((m) => line(m, cur)).join("\n")}\n\n` +
         `Hacé la auditoría para relanzar la pauta: (1) cuáles 3 anuncios rindieron mejor y por qué número lo decís, ` +
         `(2) cuáles fueron plata tirada, (3) con qué arrancarías ahora y con qué presupuesto diario prudente para medir. ` +
-        `Si un anuncio tiene muy poco gasto para sacar conclusiones, decilo en vez de rankearlo.`;
-      const markdown = await askText({ agent: "ads-analyst", role: "analyst", system: systemPrompt("ads-analyst"), prompt, usage: ctx.usage, maxTokens: 2500 });
+        `Si un anuncio tiene muy poco gasto para sacar conclusiones, decilo en vez de rankearlo. Cerrá con un resumen de 2-3 líneas para alguien que ` +
+        `solo tiene 10 segundos para leerte.`;
+      const markdown = await askText({ agent: "ads-analyst", role: "analyst", system: systemPrompt("ads-analyst"), prompt, usage: ctx.usage, maxTokens: 4000 });
       return {
         markdown,
         summary: `sin pauta activa · historial ${money(t.spend, cur)} · ${money(t.costPerConversation, cur)} por conversación`,
@@ -98,14 +103,15 @@ export const adsAnalyst: AgentModule = {
     const rows = [...week].sort((a, b) => b.spend - a.spend);
     const prompt =
       accountWarning +
-      `Cuenta "${account.name}" (moneda ${cur}). Campañas activas: ${active.length}. Datos ya calculados — no inventes números.\n\n` +
+      MARGIN_LINE +
+      `\n\nCuenta "${account.name}" (moneda ${cur}). Campañas activas: ${active.length}. Datos ya calculados — no inventes números.\n\n` +
       `Últimos 7 días (${since} a ${until}): gasto ${money(tNow.spend, cur)}, ${tNow.conversations} conversaciones, ${money(tNow.costPerConversation, cur)} cada una.\n` +
       `7 días anteriores (${prevSince} a ${prevUntil}): gasto ${money(tPrev.spend, cur)}, ${tPrev.conversations} conversaciones, ${money(tPrev.costPerConversation, cur)} cada una.\n\n` +
       `Anuncio por anuncio, últimos 7 días:\n${rows.map((m) => line(m, cur)).join("\n")}\n\n` +
       `Mismos anuncios, 7 días anteriores:\n${prev.length ? prev.map((m) => line(m, cur)).join("\n") : "(sin gasto)"}\n\n` +
       `Escribí el informe: por cada anuncio con gasto relevante, una recomendación (escalar, mantener o pausar) con el número que la justifica. ` +
-      `Son propuestas para que Nacho apruebe: vos no ejecutás nada.`;
-    const markdown = await askText({ agent: "ads-analyst", role: "analyst", system: systemPrompt("ads-analyst"), prompt, usage: ctx.usage, maxTokens: 2500 });
+      `Son propuestas para que Nacho apruebe: vos no ejecutás nada. Cerrá con un resumen de 2-3 líneas para alguien que solo tiene 10 segundos para leerte.`;
+    const markdown = await askText({ agent: "ads-analyst", role: "analyst", system: systemPrompt("ads-analyst"), prompt, usage: ctx.usage, maxTokens: 4000 });
     return {
       markdown,
       summary: `7 días: ${money(tNow.spend, cur)} · ${tNow.conversations} conversaciones · ${money(tNow.costPerConversation, cur)} c/u`,

@@ -55,7 +55,7 @@ export const AGENTS: AgentDef[] = [
     description: "Mira el historial de cotizaciones día por día: avisa cuándo un producto está en su precio más bajo/alto desde que hay registro, o moviéndose fuerte en la semana. Con el tiempo, suma lectura de estacionalidad." },
   { id: "content-analyst", task: "Mide qué contenido rinde", persona: "Camila", name: "Content Analyst", tier: "analysts", contexts: ["BNB", "AgroScan"], phase: 3, live: false,
     description: "Qué posts rinden y por qué." },
-  { id: "ads-analyst", task: "Vigila las campañas de Meta", persona: "Joaquín", name: "Ads Analyst", tier: "analysts", contexts: ["BNB"], phase: 3, live: false,
+  { id: "ads-analyst", task: "Vigila las campañas de Meta", persona: "Joaquín", name: "Ads Analyst", tier: "analysts", contexts: ["BNB"], phase: 3, live: true,
     description: "Performance de Meta Ads, detecta anomalías." },
   { id: "stock-analyst", task: "Controla stock, margen y caja", persona: "Julieta", name: "Stock Analyst", tier: "analysts", contexts: ["BNB"], phase: 3, live: true,
     description: "Rotación, márgenes y cash flow." },

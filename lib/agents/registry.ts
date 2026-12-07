@@ -10,6 +10,7 @@ import { marketWatcher } from "@/lib/agents/market-watcher";
 import { competitorScraper } from "@/lib/agents/competitor-scraper";
 import { reelScout } from "@/lib/agents/reel-scout";
 import { adsScout } from "@/lib/agents/ads-scout";
+import { adsAnalyst } from "@/lib/agents/ads-analyst";
 import { contentCreator } from "@/lib/agents/content-creator";
 import { copyWriter } from "@/lib/agents/copy-writer";
 import { chiefOfStaff } from "@/lib/agents/chief-of-staff";
@@ -17,9 +18,9 @@ import { globalAnalyst } from "@/lib/agents/global-analyst";
 import { videoEditor } from "@/lib/agents/video-editor";
 
 /**
- * Agentes con módulo programado. Los otros 3 de lib/agents.ts (Social Collector, Ads Analyst,
- * Content Analyst) necesitan un token de Meta/Instagram Graph API que todavía no tenemos: sus
- * playbooks ya están listos en lib/agents/skills, falta solo la credencial para darles módulo.
+ * Agentes con módulo programado. Los otros 2 de lib/agents.ts (Social Collector, Content Analyst)
+ * necesitan un token de Instagram Graph API que todavía no tenemos: sus playbooks ya están listos
+ * en lib/agents/skills, falta solo la credencial para darles módulo.
  */
 const MODULES: AgentModule[] = [
   priceReader,
@@ -31,6 +32,7 @@ const MODULES: AgentModule[] = [
   competitorScraper,
   reelScout,
   adsScout,
+  adsAnalyst,
   designer,
   contentCreator,
   copyWriter,
