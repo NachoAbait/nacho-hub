@@ -7,15 +7,15 @@ import { AGENTS } from "@/lib/agents";
 import { fetchPreOwnedUnits } from "@/lib/nexios";
 
 const IdeaSchema = z.object({
-  /** Solo BNB: a qué eje pertenece (sellados/usados/oficina, 04-12-2026). AgroScan no lo usa todavía. */
-  bucket: z.enum(["sellados", "usados", "oficina"]).optional(),
+  /** Solo BNB: a qué eje pertenece (sellados/usados/oficina/promociones, 06-12-2026). AgroScan no lo usa todavía. */
+  bucket: z.enum(["sellados", "usados", "oficina", "promociones"]).optional(),
   format: z.string(),
   hook: z.string(),
   steps: z.array(z.string()).length(3),
   cta: z.string(),
   needs: z.string(),
 });
-const IdeasSchema = z.object({ context: z.string(), ideas: z.array(IdeaSchema).length(3) });
+const IdeasSchema = z.object({ context: z.string(), ideas: z.array(IdeaSchema) });
 
 /** Resumen corto del stock de usados de HOY, para que la idea de "usados" tenga datos reales y no
  *  invente batería ni precio. Null si no hay nada disponible o si no hay conexión con NexiOS. */
@@ -55,8 +55,9 @@ export const contentCreator: AgentModule = {
     const usados = esBNB ? await usadosDisponiblesHoy() : null;
 
     const pedidoIdeas = esBNB
-      ? `Dame exactamente 3 ideas de contenido de hoy, una por cada eje y en este orden: "sellados", "usados", "oficina" (campo "bucket" en cada una). ` +
+      ? `Dame exactamente 4 ideas de contenido de hoy, una por cada eje y en este orden: "sellados", "usados", "oficina", "promociones" (campo "bucket" en cada una). ` +
         `La de "sellados" se basa en lo que reportaron los otros agentes arriba. La de "usados" se basa en el stock de usados de hoy que te paso abajo — si no hay stock, hacé una idea de todos modos (ej. plan canje, "reservá antes de que se termine") pero sin inventar un modelo o precio puntual. La de "oficina" es siempre un guion para que Nacho la grabe él (nunca asumas que ya hay foto o video). ` +
+        `La de "promociones" es sobre mecanismos reales y permanentes de BNB (Plan Canje — entregás tu equipo usado como parte de pago — y financiación en cuotas): nunca inventes un descuento puntual, un porcentaje, ni una fecha límite que no te hayan confirmado. ` +
         `Cada una con formato, gancho, guion en exactamente 3 pasos, llamada a la acción, y qué se necesita para grabarla.\n\n` +
         `Stock de usados de hoy:\n${usados ?? "(sin usados disponibles hoy)"}`
       : `Dame las 3 ideas de contenido de hoy, cada una con formato, gancho, guion en exactamente 3 pasos, llamada a la acción, y qué se necesita para grabarla.`;
@@ -77,7 +78,7 @@ export const contentCreator: AgentModule = {
       prompt,
       schema: IdeasSchema,
       usage: ctx.usage,
-      maxTokens: 1800,
+      maxTokens: 2400,
     });
 
     const markdown = result.ideas
@@ -86,7 +87,7 @@ export const contentCreator: AgentModule = {
 
     return {
       markdown: `# Ideas de contenido · ${ctx.today}\n\n${markdown}`,
-      summary: `3 ideas · ${reports.length}/${sources.length} fuentes con datos de hoy`,
+      summary: `${result.ideas.length} ideas · ${reports.length}/${sources.length} fuentes con datos de hoy`,
       data: { ideas: result.ideas, sources: sources.map((s) => s.id), reported: reports.map((r) => r.agent_name) },
     };
   },

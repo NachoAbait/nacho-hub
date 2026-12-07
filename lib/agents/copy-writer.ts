@@ -14,8 +14,8 @@ const AGROSCAN_FEATURES = [
 
 const VariantSchema = z.object({ label: z.enum(["corta", "completa"]), text: z.string(), hashtags: z.array(z.string()) });
 const CaptionSetSchema = z.object({
-  /** Solo BNB: a qué eje pertenece (sellados/usados, 04-12-2026). AgroScan no lo usa. */
-  bucket: z.enum(["sellados", "usados"]).optional(),
+  /** Solo BNB: a qué eje pertenece (sellados/usados/promociones, 04-12-2026, ampliado 06-12-2026). AgroScan no lo usa. */
+  bucket: z.enum(["sellados", "usados", "promociones"]).optional(),
   title: z.string(),
   variants: z.array(VariantSchema).length(2),
 });
@@ -87,15 +87,6 @@ export const copyWriter: AgentModule = {
     const todays = (banners ?? []).filter((b) => (seenCategory.has(b.category) ? false : (seenCategory.add(b.category), true)));
     const usados = await usadosDisponiblesHoy();
 
-    if (!todays.length && !usados) {
-      return {
-        markdown: `# Copy del día · BNB\n\nTodavía no hay historias de sellados armadas hoy (Nico no corrió o no tiene productos activos), y tampoco hay usados disponibles. No tengo datos reales para escribir captions sin inventar precios.`,
-        summary: "sin datos hoy, no escribió nada",
-        data: { sets: [] },
-        empty: true,
-      };
-    }
-
     // El precio de la historia queda congelado en snapshot_json al momento en que Nico la armó. Si
     // un proveedor recotiza más tarde ese mismo día (o Nico la regeneró a mano por otro motivo) y
     // Facundo corre después con el precio viejo, el caption sale con un precio que el catálogo ya no
@@ -139,7 +130,11 @@ export const copyWriter: AgentModule = {
           `Escribí UN set de captions para usados (bucket: "usados", title: ej. "Usados disponibles hoy"), con las dos ` +
           `variantes. El ángulo es confianza (revisado, garantía, batería real), no catálogo de precios: no listes cada ` +
           `unidad, como mucho mencioná una puntual o el precio más bajo como ancla.`
-        : `No hay usados disponibles hoy: no escribas ningún set de "usados".`);
+        : `No hay usados disponibles hoy: no escribas ningún set de "usados".`) +
+      `\n\nEscribí SIEMPRE, además, UN set de captions para promociones (bucket: "promociones", title: ej. "Plan Canje" o ` +
+      `"Financiá tu equipo en cuotas"), sobre mecanismos reales y permanentes de BNB: Plan Canje (entregás tu usado como ` +
+      `parte de pago) y financiación en cuotas. Nunca inventes un descuento puntual, un porcentaje ni una fecha límite que ` +
+      `no te hayan confirmado — es contenido de "esta opción siempre existe", no de oferta relámpago.`;
 
     const result = await askJson({
       agent: "copy-writer",
@@ -148,18 +143,19 @@ export const copyWriter: AgentModule = {
       prompt,
       schema: CaptionsSchema,
       usage: ctx.usage,
-      // Con 7 categorías de sellados + 1 de usados (lo normal hoy) esto es 1 título + 2 variantes +
-      // hashtags por cada una — 2500 se quedaba corto con 7 categorías solas (probado el 03-12-2026);
-      // sumar usados pide un poco más de margen.
-      maxTokens: 5000,
+      // Con 7 categorías de sellados + 1 de usados + 1 de promociones (lo normal hoy) esto es 1
+      // título + 2 variantes + hashtags por cada una — 2500 se quedaba corto con 7 categorías solas
+      // (probado el 03-12-2026); sumar usados y promociones pide un poco más de margen.
+      maxTokens: 5500,
     });
 
-    const sellados = result.sets.filter((s) => s.bucket !== "usados").length;
+    const sellados = result.sets.filter((s) => s.bucket !== "usados" && s.bucket !== "promociones").length;
     const usadosSets = result.sets.filter((s) => s.bucket === "usados").length;
+    const promoSets = result.sets.filter((s) => s.bucket === "promociones").length;
 
     return {
       markdown: toMarkdown(result.sets),
-      summary: `captions: ${sellados} ${sellados === 1 ? "categoría" : "categorías"} de sellados${usadosSets ? " + usados" : ""}`,
+      summary: `captions: ${sellados} ${sellados === 1 ? "categoría" : "categorías"} de sellados${usadosSets ? " + usados" : ""}${promoSets ? " + promociones" : ""}`,
       data: { categories: todays.map((b) => b.category), sets: result.sets },
     };
   },
