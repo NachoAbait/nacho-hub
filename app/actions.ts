@@ -31,6 +31,7 @@ import { computeStockReport, type StockReport } from "@/lib/stock-report";
 import { computePriceHistory, type PriceHistoryResult } from "@/lib/price-history";
 import type { ReelScoutFindings } from "@/lib/agents/reel-scout";
 import type { AdsScoutAd } from "@/lib/agents/ads-scout";
+import type { AdMetrics } from "@/lib/meta-ads";
 import { computeMarketReport, type MarketReport } from "@/lib/market-report";
 import { getSetting, latestReport, todayArt } from "@/lib/agents/runtime";
 import { generateAllBanners } from "@/lib/designer/generate";
@@ -392,6 +393,40 @@ export async function loadAdsScoutReport(): Promise<{ date: string; ads: AdsScou
   if (!rep) return null;
   const raw = (rep.raw_data_json ?? {}) as { ads?: AdsScoutAd[] };
   return { date: rep.date, ads: raw.ads ?? [] };
+}
+
+export interface AdsAnalystReport {
+  date: string;
+  mode: "audit" | "tracking";
+  currency: string;
+  activeCampaigns: number;
+  totals: { spend: number; conversations: number; costPerConversation: number | null };
+  previousTotals?: { spend: number; conversations: number; costPerConversation: number | null };
+  ads: AdMetrics[];
+}
+
+/** El rendimiento de Meta Ads que calculó Joaquín en su última corrida, ya estructurado — sin
+ * pasar por el markdown (regla del Hub: ningún informe se muestra como texto plano). */
+export async function loadAdsAnalystReport(): Promise<AdsAnalystReport | null> {
+  const rep = await latestReport(supabaseAdmin(), "ads-analyst", "BNB");
+  if (!rep) return null;
+  const raw = (rep.raw_data_json ?? {}) as {
+    mode?: "audit" | "tracking";
+    account?: { currency?: string };
+    active?: number;
+    totals?: { spend: number; conversations: number; costPerConversation: number | null };
+    previous?: { spend: number; conversations: number; costPerConversation: number | null };
+    ads?: AdMetrics[];
+  };
+  return {
+    date: rep.date,
+    mode: raw.mode ?? "tracking",
+    currency: raw.account?.currency ?? "USD",
+    activeCampaigns: raw.active ?? 0,
+    totals: raw.totals ?? { spend: 0, conversations: 0, costPerConversation: null },
+    previousTotals: raw.previous,
+    ads: raw.ads ?? [],
+  };
 }
 
 export interface Highlight { label: string; value: string }

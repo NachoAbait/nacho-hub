@@ -1,0 +1,151 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { loadAdsAnalystReport, type AdsAnalystReport } from "@/app/actions";
+import { PanelSkeleton } from "@/components/office/skeleton";
+import type { AdMetrics } from "@/lib/meta-ads";
+
+const STATUS_GOOD = "#0ca30c";
+const STATUS_CRITICAL = "#d03b3b";
+
+/** Por debajo de esto, Joaquín mismo dice en el informe que la muestra es chica para sacar
+ * conclusiones (ver lib/agents/ads-analyst.ts) — acá se replica el mismo corte para no rankear
+ * un anuncio con 3 conversaciones junto a uno con 200. */
+const MIN_CONVERSATIONS_TO_RANK = 15;
+
+function money(n: number | null, cur: string): string {
+  if (n == null) return "-";
+  return `${cur} ${n >= 100 ? Math.round(n).toLocaleString("es-AR") : n.toFixed(2)}`;
+}
+
+function pct(n: number | null): string {
+  return n == null ? "-" : `${n.toFixed(2)}%`;
+}
+
+function adLabel(m: AdMetrics): string {
+  return m.ad ? `${m.campaign} › ${m.ad}` : m.campaign;
+}
+
+function deltaPct(now: number | null, prev: number | null | undefined): number | null {
+  if (now == null || prev == null || prev === 0) return null;
+  return Math.round(((now - prev) / prev) * 1000) / 10;
+}
+
+function StatCard({ label, value, delta, deltaIsGoodWhenDown = true }: { label: string; value: string; delta?: number | null; deltaIsGoodWhenDown?: boolean }) {
+  const deltaGood = delta != null && (deltaIsGoodWhenDown ? delta < 0 : delta > 0);
+  const deltaColor = delta == null ? undefined : deltaGood ? STATUS_GOOD : STATUS_CRITICAL;
+  return (
+    <div className="flex flex-col gap-0.5 rounded-lg border border-white/10 bg-white/5 p-2">
+      <span className="text-[9px] font-semibold uppercase tracking-[0.1em] text-white/40">{label}</span>
+      <span className="text-sm font-bold text-white">{value}</span>
+      {delta != null && Math.abs(delta) >= 1 && (
+        <span className="text-[10px] font-semibold" style={{ color: deltaColor }}>
+          {delta < 0 ? "▼" : "▲"} {Math.abs(delta)}% vs. semana anterior
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Misma idea que IndexCard de Price Historian: barra min→máx del grupo, verde = barato (bien),
+ * rojo = caro (mal) — acá aplicado a costo por conversación en vez de precio de compra. */
+function AdCard({ m, cur, min, max }: { m: AdMetrics; cur: string; min: number; max: number }) {
+  const cost = m.costPerConversation ?? max;
+  const range = max - min;
+  const position = range > 0 ? ((cost - min) / range) * 100 : 50;
+  const color = position <= 35 ? STATUS_GOOD : position >= 65 ? STATUS_CRITICAL : "#c9a13b";
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/5 p-2">
+      <div className="truncate text-[11px] font-semibold text-white/90">{adLabel(m)}</div>
+      <div className="mt-0.5 flex items-baseline gap-1">
+        <span className="text-sm font-bold text-white">{money(m.costPerConversation, cur)}</span>
+        <span className="text-[9px] text-white/40">por conversación</span>
+      </div>
+      <div className="relative mt-1.5 h-1.5 w-full rounded-full bg-white/10">
+        <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(position, 4)}%`, background: color }} />
+      </div>
+      <div className="mt-1 flex justify-between text-[9px] text-white/40">
+        <span>{m.conversations} conversaciones</span>
+        <span>gasto {money(m.spend, cur)}</span>
+      </div>
+      <div className="mt-0.5 flex justify-between text-[9px] text-white/35">
+        <span>CTR {pct(m.ctr)}</span>
+        <span>frecuencia {m.frequency.toFixed(1)}</span>
+      </div>
+    </div>
+  );
+}
+
+const TOP_N = 3;
+
+/**
+ * Panel de Joaquín: nada de markdown — tarjetas de resultado general arriba (con flecha vs. semana
+ * anterior cuando hay pauta corriendo) y abajo, ranking visual de qué anuncio conviene escalar vs.
+ * cuál es plata tirada, igual patrón que PriceHistorianPanel (barra min→máx, verde/rojo).
+ */
+export function AdsAnalystPanel() {
+  const [data, setData] = useState<AdsAnalystReport | null | undefined>(undefined);
+  useEffect(() => { loadAdsAnalystReport().then(setData); }, []);
+
+  if (data === undefined) return <PanelSkeleton />;
+  if (!data || data.ads.length === 0) {
+    return <p className="text-xs text-white/50">Todavía no hay datos de Meta Ads para mostrar.</p>;
+  }
+
+  const ranked = data.ads.filter((m) => m.conversations >= MIN_CONVERSATIONS_TO_RANK && m.costPerConversation != null);
+  const unranked = data.ads.filter((m) => !(m.conversations >= MIN_CONVERSATIONS_TO_RANK && m.costPerConversation != null));
+  const costs = ranked.map((m) => m.costPerConversation as number);
+  const min = costs.length ? Math.min(...costs) : 0;
+  const max = costs.length ? Math.max(...costs) : 0;
+  const sorted = [...ranked].sort((a, b) => (a.costPerConversation as number) - (b.costPerConversation as number));
+  const best = sorted.slice(0, TOP_N);
+  const worst = sorted.length > TOP_N ? [...sorted].reverse().slice(0, TOP_N) : [];
+
+  return (
+    <div className="flex flex-col gap-3 text-[11px]">
+      <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-white/45">
+        <span>
+          {data.mode === "audit" ? "Auditoría de historial · sin pauta activa" : "Últimos 7 días vs. anteriores"} · {data.activeCampaigns} campaña{data.activeCampaigns === 1 ? "" : "s"} activa{data.activeCampaigns === 1 ? "" : "s"}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <StatCard label="Gasto" value={money(data.totals.spend, data.currency)} delta={deltaPct(data.totals.spend, data.previousTotals?.spend)} deltaIsGoodWhenDown={false} />
+        <StatCard label="Conversaciones" value={String(data.totals.conversations)} delta={deltaPct(data.totals.conversations, data.previousTotals?.conversations)} deltaIsGoodWhenDown={false} />
+        <StatCard label="Costo / conversación" value={money(data.totals.costPerConversation, data.currency)} delta={deltaPct(data.totals.costPerConversation, data.previousTotals?.costPerConversation)} />
+      </div>
+
+      {ranked.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="flex flex-col gap-1.5">
+            <h3 className="text-[10px] font-semibold uppercase tracking-[0.15em] text-white/45">Mejor rinden</h3>
+            {best.map((m) => <AdCard key={`${m.campaignId}-${m.adId ?? m.campaign}`} m={m} cur={data.currency} min={min} max={max} />)}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <h3 className="text-[10px] font-semibold uppercase tracking-[0.15em] text-white/45">Plata tirada</h3>
+            {worst.length ? (
+              worst.map((m) => <AdCard key={`${m.campaignId}-${m.adId ?? m.campaign}`} m={m} cur={data.currency} min={min} max={max} />)
+            ) : (
+              <p className="text-white/30">Todavía no hay suficientes anuncios para comparar.</p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p className="text-white/50">Ningún anuncio llegó todavía a {MIN_CONVERSATIONS_TO_RANK} conversaciones para poder compararlos.</p>
+      )}
+
+      {unranked.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-[10px] font-semibold uppercase tracking-[0.15em] text-white/35">Sin muestra suficiente ({unranked.length})</h3>
+          <div className="flex flex-wrap gap-1">
+            {unranked.map((m) => (
+              <span key={`${m.campaignId}-${m.adId ?? m.campaign}`} className="rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-white/40">
+                {adLabel(m)} · {m.conversations} conv.
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
