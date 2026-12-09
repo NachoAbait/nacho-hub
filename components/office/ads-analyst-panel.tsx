@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { loadAdsAnalystReport, type AdsAnalystReport } from "@/app/actions";
+import { activateMetaAdSet, loadAdsAnalystReport, loadMetaCampaignStructure, type AdsAnalystReport, type MetaCampaignView } from "@/app/actions";
 import { PanelSkeleton } from "@/components/office/skeleton";
 import type { AdMetrics } from "@/lib/meta-ads";
 
@@ -76,6 +76,68 @@ function AdCard({ m, cur, min, max }: { m: AdMetrics; cur: string; min: number; 
   );
 }
 
+/** Nacho autorizó (09-12-2026) activar Sorteo y Usados (C-SEMINUEVOS), con un tope de US$10/día
+ * por carpeta, y dejar Sellados en pausa por ahora. El chequeo real de qué se puede activar vive
+ * en el servidor (app/actions.ts activateMetaAdSet) — esto solo refleja lo que ya decidió el server
+ * en `canActivate`, no agrega ninguna regla nueva acá. */
+function ActivationPanel() {
+  const [data, setData] = useState<MetaCampaignView | null | undefined>(undefined);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  function load() {
+    loadMetaCampaignStructure().then(setData);
+  }
+  useEffect(load, []);
+
+  async function activate(id: string) {
+    setBusy(id);
+    setMsg(null);
+    const r = await activateMetaAdSet(id);
+    setMsg(r.message);
+    setBusy(null);
+    load();
+  }
+
+  if (data === undefined) return <PanelSkeleton />;
+  if (!data) return null;
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-white/10 bg-white/5 p-2">
+      <h3 className="text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Activar pauta ({data.name})</h3>
+      <div className="flex flex-col gap-1.5">
+        {data.adsets.map((a) => {
+          const live = a.status === "ACTIVE";
+          return (
+            <div key={a.id} className="flex items-center justify-between gap-2 rounded-md border border-white/10 bg-white/5 px-2 py-1.5">
+              <div className="flex flex-col">
+                <span className="text-[11px] font-semibold text-white/90">{a.name}</span>
+                <span className="text-[9px] text-white/40">
+                  {live ? `Activa · US$${a.dailyBudgetUsd?.toFixed(0) ?? "?"}/día` : "Borrador · sin gasto"} · {a.ads.length} anuncio{a.ads.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              {live ? (
+                <span className="rounded-full px-2 py-0.5 text-[9px] font-semibold" style={{ color: STATUS_GOOD }}>● corriendo</span>
+              ) : a.canActivate ? (
+                <button
+                  onClick={() => activate(a.id)}
+                  disabled={busy === a.id}
+                  className="shrink-0 rounded-full border border-white/20 px-2.5 py-1 text-[9px] font-semibold text-white/90 hover:bg-white/10 disabled:opacity-40"
+                >
+                  {busy === a.id ? "Activando…" : "Activar (US$10/día)"}
+                </button>
+              ) : (
+                <span className="shrink-0 rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-white/30">en pausa a propósito</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {msg && <p className="text-[10px] text-white/60">{msg}</p>}
+    </div>
+  );
+}
+
 const TOP_N = 3;
 
 /** Nacho pidió (9-12-2026) arrancar de cero el ranking de "qué rinde": las campañas de antes del
@@ -121,6 +183,8 @@ export function AdsAnalystPanel() {
         <StatCard label="Conversaciones" value={String(data.totals.conversations)} delta={deltaPct(data.totals.conversations, data.previousTotals?.conversations)} deltaIsGoodWhenDown={false} />
         <StatCard label="Costo / conversación" value={money(data.totals.costPerConversation, data.currency)} delta={deltaPct(data.totals.costPerConversation, data.previousTotals?.costPerConversation)} />
       </div>
+
+      <ActivationPanel />
 
       <h3 className="text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">
         Ranking desde el relanzamiento ({RELAUNCH_CAMPAIGN_NAME}) — no cuenta lo de antes

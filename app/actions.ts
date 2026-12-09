@@ -31,7 +31,8 @@ import { computeStockReport, type StockReport } from "@/lib/stock-report";
 import { computePriceHistory, type PriceHistoryResult } from "@/lib/price-history";
 import type { ReelScoutFindings } from "@/lib/agents/reel-scout";
 import type { AdsScoutAd } from "@/lib/agents/ads-scout";
-import type { AdMetrics } from "@/lib/meta-ads";
+import { getAdSet, listAds, listAdSets, listCampaigns, type AdMetrics } from "@/lib/meta-ads";
+import { activateAd, activateAdSet, activateCampaign, DAILY_CAP_CENTS } from "@/lib/meta-ads-write";
 import { computeMarketReport, type MarketReport } from "@/lib/market-report";
 import { getSetting, latestReport, todayArt } from "@/lib/agents/runtime";
 import { generateAllBanners } from "@/lib/designer/generate";
@@ -427,6 +428,89 @@ export async function loadAdsAnalystReport(): Promise<AdsAnalystReport | null> {
     previousTotals: raw.previous,
     ads: raw.ads ?? [],
   };
+}
+
+/** Nombre de la campaña nueva (relanzamiento, semana del 7-12-2026). Ver también
+ * components/office/ads-analyst-panel.tsx, que usa el mismo nombre para el ranking. */
+const BNB_2027_CAMPAIGN = "BNB 2027";
+
+/** Carpetas (ad sets) que Nacho autorizó activar el 09-12-2026, y la que explícitamente NO
+ * ("el de los sellados no, por el momento"). Chequeo server-side, no confía en lo que mande el
+ * cliente: ver activateMetaAdSet más abajo. */
+const ADSET_ALLOW_KEYWORDS = ["sorteo", "seminuevo", "usado"];
+const ADSET_BLOCK_KEYWORDS = ["sellado"];
+
+export interface MetaAdSetView {
+  id: string;
+  name: string;
+  status: string;
+  dailyBudgetUsd: number | null;
+  canActivate: boolean;
+  ads: { id: string; name: string; status: string }[];
+}
+
+export interface MetaCampaignView {
+  id: string;
+  name: string;
+  status: string;
+  adsets: MetaAdSetView[];
+}
+
+function adsetNameAllowed(name: string): boolean {
+  const n = name.toLowerCase();
+  if (ADSET_BLOCK_KEYWORDS.some((k) => n.includes(k))) return false;
+  return ADSET_ALLOW_KEYWORDS.some((k) => n.includes(k));
+}
+
+/** Estructura real de la campaña (campaña > carpetas > anuncios), leída en vivo de Meta — no del
+ * último informe de Joaquín, que solo guarda lo que tuvo gasto. Esto trae también lo que está en
+ * Borrador con US$0, que es justo lo que hay que ver para decidir qué activar. */
+export async function loadMetaCampaignStructure(): Promise<MetaCampaignView | null> {
+  const campaigns = await listCampaigns();
+  const campaign = campaigns.find((c) => c.name === BNB_2027_CAMPAIGN);
+  if (!campaign) return null;
+  const adsets = await listAdSets(campaign.id);
+  const withAds = await Promise.all(
+    adsets.map(async (a): Promise<MetaAdSetView> => ({
+      id: a.id,
+      name: a.name,
+      status: a.effective_status,
+      dailyBudgetUsd: a.daily_budget ? Number(a.daily_budget) / 100 : null,
+      canActivate: adsetNameAllowed(a.name),
+      ads: (await listAds(a.id)).map((ad) => ({ id: ad.id, name: ad.name, status: ad.effective_status })),
+    })),
+  );
+  return { id: campaign.id, name: campaign.name, status: campaign.effective_status, adsets: withAds };
+}
+
+/** Prende una carpeta (ad set) con el tope diario acordado (ver DAILY_CAP_CENTS en
+ * lib/meta-ads-write.ts). Nunca confía en el nombre que mandó el panel: lo vuelve a pedir a Meta
+ * por el ID antes de decidir si está permitido. */
+export async function activateMetaAdSet(adSetId: string): Promise<ActionResult> {
+  try {
+    const adset = await getAdSet(adSetId);
+    if (ADSET_BLOCK_KEYWORDS.some((k) => adset.name.toLowerCase().includes(k))) {
+      return { ok: false, message: `"${adset.name}" es Sellados — Nacho pidió no tocarlo todavía.` };
+    }
+    if (!adsetNameAllowed(adset.name)) {
+      return { ok: false, message: `"${adset.name}" no está en la lista que Nacho autorizó activar (Sorteo, Usados).` };
+    }
+    const campaigns = await listCampaigns();
+    const campaign = campaigns.find((c) => c.id === adset.campaign_id);
+    if (!campaign) return { ok: false, message: "No encontré la campaña de este ad set." };
+    if (campaign.daily_budget) {
+      return { ok: false, message: `La campaña "${campaign.name}" tiene presupuesto propio (CBO) — hay que revisar esto antes de activar por carpeta, para no gastar de más.` };
+    }
+    const ads = await listAds(adSetId);
+    if (ads.length === 0) return { ok: false, message: `"${adset.name}" todavía no tiene ningún anuncio cargado adentro.` };
+    await activateCampaign(campaign.id);
+    await activateAdSet(adSetId, DAILY_CAP_CENTS);
+    for (const ad of ads) await activateAd(ad.id);
+    revalidatePath("/");
+    return { ok: true, message: `"${adset.name}" activado con US$${(DAILY_CAP_CENTS / 100).toFixed(0)}/día (${ads.length} anuncio${ads.length === 1 ? "" : "s"}).` };
+  } catch (err) {
+    return fail(err);
+  }
 }
 
 export interface Highlight { label: string; value: string }

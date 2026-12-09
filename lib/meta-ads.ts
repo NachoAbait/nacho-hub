@@ -86,6 +86,36 @@ export function listCampaigns(): Promise<Campaign[]> {
   return graphAll<Campaign>(`${accountPath()}/campaigns`, { fields: "id,name,objective,effective_status,daily_budget,created_time" });
 }
 
+export interface AdSet {
+  id: string;
+  name: string;
+  campaign_id: string;
+  effective_status: string;
+  daily_budget?: string;
+}
+
+export function listAdSets(campaignId: string): Promise<AdSet[]> {
+  return graphAll<AdSet>(`${campaignId}/adsets`, { fields: "id,name,campaign_id,effective_status,daily_budget" });
+}
+
+/** Lectura de un solo ad set por ID, directo de Meta (no de lo que mande el cliente): así el chequeo
+ * de nombre antes de activar (ver activateMetaAdSet en app/actions.ts) no confía en un string que
+ * viajó desde el navegador. */
+export function getAdSet(adSetId: string): Promise<AdSet> {
+  return graph<AdSet>(adSetId, { fields: "id,name,campaign_id,effective_status,daily_budget" });
+}
+
+export interface AdSummary {
+  id: string;
+  name: string;
+  adset_id: string;
+  effective_status: string;
+}
+
+export function listAds(adSetId: string): Promise<AdSummary[]> {
+  return graphAll<AdSummary>(`${adSetId}/ads`, { fields: "id,name,adset_id,effective_status" });
+}
+
 interface RawAction {
   action_type: string;
   value: string;
