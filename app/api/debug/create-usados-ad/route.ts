@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     if (uploadError) return NextResponse.json({ error: `storage: ${uploadError.message}` }, { status: 500 });
     const pictureUrl = db.storage.from("banners").getPublicUrl(storagePath).data.publicUrl;
 
-    const result = await createLinkAd({
+    const spec = {
       adSetId,
       adName,
       pageId,
@@ -52,9 +52,13 @@ export async function POST(request: Request) {
       link: linkData.link,
       pictureUrl,
       ctaType: linkData.call_to_action.type,
-    });
-
-    return NextResponse.json({ ok: true, pictureUrl, ...result });
+    };
+    try {
+      const result = await createLinkAd(spec);
+      return NextResponse.json({ ok: true, pictureUrl, ...result });
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : String(err), spec }, { status: 500 });
+    }
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }

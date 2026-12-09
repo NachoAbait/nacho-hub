@@ -22,9 +22,15 @@ async function postGraph<T = unknown>(path: string, params: Record<string, strin
     body,
     cache: "no-store",
   });
-  const json = (await res.json().catch(() => null)) as (T & { error?: { message?: string; code?: number } }) | null;
+  const json = (await res.json().catch(() => null)) as
+    | (T & { error?: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string; error_user_title?: string } })
+    | null;
   if (!res.ok || json?.error) {
-    throw new Error(`Meta Ads (escritura) respondió ${res.status}: ${json?.error?.message ?? "sin detalle"} (código ${json?.error?.code ?? "?"})`);
+    const e = json?.error;
+    throw new Error(
+      `Meta Ads (escritura) respondió ${res.status}: ${e?.message ?? "sin detalle"} (código ${e?.code ?? "?"}` +
+        `${e?.error_subcode ? `, subcódigo ${e.error_subcode}` : ""}) ${e?.error_user_title ? `— ${e.error_user_title}: ${e.error_user_msg}` : ""}`,
+    );
   }
   return json as T;
 }
