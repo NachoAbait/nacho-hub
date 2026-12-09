@@ -22,7 +22,7 @@ export function metaAdsConfigured(): boolean {
   return Boolean(process.env.META_ADS_TOKEN && process.env.META_AD_ACCOUNT_ID);
 }
 
-function accountPath(): string {
+export function accountPath(): string {
   const raw = (process.env.META_AD_ACCOUNT_ID ?? "").trim();
   return raw.startsWith("act_") ? raw : `act_${raw}`;
 }
@@ -103,6 +103,25 @@ export function listAdSets(campaignId: string): Promise<AdSet[]> {
  * viajó desde el navegador. */
 export function getAdSet(adSetId: string): Promise<AdSet> {
   return graph<AdSet>(adSetId, { fields: "id,name,campaign_id,effective_status,daily_budget" });
+}
+
+export interface LinkData {
+  message?: string;
+  link?: string;
+  picture?: string;
+  call_to_action?: { type: string; value?: { link?: string } };
+}
+
+export interface AdCreativeSpec {
+  id: string;
+  object_story_spec?: { page_id?: string; instagram_actor_id?: string; link_data?: LinkData };
+}
+
+/** Lee la estructura de un anuncio ya creado (página, link, botón) para poder copiarla en uno
+ * nuevo — así "Usados" sale con la misma identidad de marca que "Sellados" sin que nadie tenga
+ * que volver a tipear el Page ID a mano. */
+export function getAdCreative(adId: string): Promise<{ creative: AdCreativeSpec }> {
+  return graph<{ creative: AdCreativeSpec }>(adId, { fields: "creative{id,object_story_spec}" });
 }
 
 export interface AdSummary {

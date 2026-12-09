@@ -7,11 +7,13 @@
  * escribir acá, tiene que pasar por el mismo chequeo.
  */
 
+import { accountPath, type LinkData } from "@/lib/meta-ads";
+
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION ?? "v23.0";
 
 export const DAILY_CAP_CENTS = 1000; // US$10.00, en centavos (así lo pide la API de Meta)
 
-async function postGraph(path: string, params: Record<string, string>): Promise<void> {
+async function postGraph<T = unknown>(path: string, params: Record<string, string>): Promise<T> {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${path}`;
   const body = new URLSearchParams(params);
   const res = await fetch(url, {
@@ -20,10 +22,11 @@ async function postGraph(path: string, params: Record<string, string>): Promise<
     body,
     cache: "no-store",
   });
-  const json = (await res.json().catch(() => null)) as { error?: { message?: string; code?: number } } | null;
+  const json = (await res.json().catch(() => null)) as (T & { error?: { message?: string; code?: number } }) | null;
   if (!res.ok || json?.error) {
     throw new Error(`Meta Ads (escritura) respondió ${res.status}: ${json?.error?.message ?? "sin detalle"} (código ${json?.error?.code ?? "?"})`);
   }
+  return json as T;
 }
 
 /** Activa la campaña en sí (nivel arriba de los ad sets). Sin esto, un ad set ACTIVE no entrega
@@ -50,4 +53,42 @@ export async function activateAd(adId: string): Promise<void> {
 
 export async function pauseAdSet(adSetId: string): Promise<void> {
   await postGraph(adSetId, { status: "PAUSED" });
+}
+
+export interface NewLinkAdSpec {
+  adSetId: string;
+  adName: string;
+  pageId: string;
+  instagramActorId?: string;
+  message: string;
+  link: string;
+  pictureUrl: string;
+  ctaType: string;
+}
+
+/** Crea un anuncio de imagen + link nuevo, copiando la identidad (página, link, botón) de un
+ * anuncio existente que se le pasa armada en `spec`. Nace SIEMPRE en PAUSED — activarlo es un paso
+ * aparte (activateAd), nunca automático al crearlo. */
+export async function createLinkAd(spec: NewLinkAdSpec): Promise<{ adId: string; creativeId: string }> {
+  const linkData: LinkData = {
+    message: spec.message,
+    link: spec.link,
+    picture: spec.pictureUrl,
+    call_to_action: { type: spec.ctaType, value: { link: spec.link } },
+  };
+  const objectStorySpec = {
+    page_id: spec.pageId,
+    ...(spec.instagramActorId ? { instagram_actor_id: spec.instagramActorId } : {}),
+    link_data: linkData,
+  };
+  const creative = await postGraph<{ id: string }>(`${accountPath()}/adcreatives`, {
+    object_story_spec: JSON.stringify(objectStorySpec),
+  });
+  const ad = await postGraph<{ id: string }>(`${accountPath()}/ads`, {
+    name: spec.adName,
+    adset_id: spec.adSetId,
+    creative: JSON.stringify({ creative_id: creative.id }),
+    status: "PAUSED",
+  });
+  return { adId: ad.id, creativeId: creative.id };
 }
