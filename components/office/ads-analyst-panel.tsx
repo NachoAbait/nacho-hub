@@ -78,6 +78,12 @@ function AdCard({ m, cur, min, max }: { m: AdMetrics; cur: string; min: number; 
 
 const TOP_N = 3;
 
+/** Nacho pidió (9-12-2026) arrancar de cero el ranking de "qué rinde": las campañas de antes del
+ * relanzamiento (Sorteo 2025, Promo Auriculares, etc.) quedan afuera del ranking aunque sigan
+ * apareciendo en el historial/totales de arriba. Esta es la campaña nueva (carpetas C-SELLADOS/
+ * C-SEMINUEVOS/OFICINA/PROMOCIONES armada la semana del 7-12-2026). */
+const RELAUNCH_CAMPAIGN_NAME = "BNB 2027";
+
 /**
  * Panel de Joaquín: nada de markdown — tarjetas de resultado general arriba (con flecha vs. semana
  * anterior cuando hay pauta corriendo) y abajo, ranking visual de qué anuncio conviene escalar vs.
@@ -92,8 +98,9 @@ export function AdsAnalystPanel() {
     return <p className="text-xs text-white/50">Todavía no hay datos de Meta Ads para mostrar.</p>;
   }
 
-  const ranked = data.ads.filter((m) => m.conversations >= MIN_CONVERSATIONS_TO_RANK && m.costPerConversation != null);
-  const unranked = data.ads.filter((m) => !(m.conversations >= MIN_CONVERSATIONS_TO_RANK && m.costPerConversation != null));
+  const relaunchAds = data.ads.filter((m) => m.campaign === RELAUNCH_CAMPAIGN_NAME);
+  const ranked = relaunchAds.filter((m) => m.conversations >= MIN_CONVERSATIONS_TO_RANK && m.costPerConversation != null);
+  const unranked = relaunchAds.filter((m) => !(m.conversations >= MIN_CONVERSATIONS_TO_RANK && m.costPerConversation != null));
   const costs = ranked.map((m) => m.costPerConversation as number);
   const min = costs.length ? Math.min(...costs) : 0;
   const max = costs.length ? Math.max(...costs) : 0;
@@ -115,6 +122,10 @@ export function AdsAnalystPanel() {
         <StatCard label="Costo / conversación" value={money(data.totals.costPerConversation, data.currency)} delta={deltaPct(data.totals.costPerConversation, data.previousTotals?.costPerConversation)} />
       </div>
 
+      <h3 className="text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">
+        Ranking desde el relanzamiento ({RELAUNCH_CAMPAIGN_NAME}) — no cuenta lo de antes
+      </h3>
+
       {ranked.length > 0 ? (
         <div className="grid grid-cols-2 gap-2">
           <div className="flex flex-col gap-1.5">
@@ -130,8 +141,10 @@ export function AdsAnalystPanel() {
             )}
           </div>
         </div>
+      ) : relaunchAds.length === 0 ? (
+        <p className="text-white/50">Todavía no hay gasto registrado en {RELAUNCH_CAMPAIGN_NAME}. Apenas arranque a correr, va a aparecer acá.</p>
       ) : (
-        <p className="text-white/50">Ningún anuncio llegó todavía a {MIN_CONVERSATIONS_TO_RANK} conversaciones para poder compararlos.</p>
+        <p className="text-white/50">Ningún anuncio de {RELAUNCH_CAMPAIGN_NAME} llegó todavía a {MIN_CONVERSATIONS_TO_RANK} conversaciones para poder compararlos.</p>
       )}
 
       {unranked.length > 0 && (
