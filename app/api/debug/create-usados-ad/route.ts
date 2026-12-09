@@ -29,29 +29,33 @@ export async function POST(request: Request) {
   if (!(file instanceof File)) return NextResponse.json({ error: "falta el archivo 'image'" }, { status: 400 });
   const bytes = Buffer.from(await file.arrayBuffer());
 
-  const ref = await getAdCreative(referenceAdId);
-  const linkData = ref.creative?.object_story_spec?.link_data;
-  const pageId = ref.creative?.object_story_spec?.page_id;
-  if (!pageId || !linkData?.link || !linkData?.call_to_action?.type) {
-    return NextResponse.json({ error: "no pude leer página/link/botón del anuncio de referencia", ref }, { status: 400 });
+  try {
+    const ref = await getAdCreative(referenceAdId);
+    const linkData = ref.creative?.object_story_spec?.link_data;
+    const pageId = ref.creative?.object_story_spec?.page_id;
+    if (!pageId || !linkData?.link || !linkData?.call_to_action?.type) {
+      return NextResponse.json({ error: "no pude leer página/link/botón del anuncio de referencia", ref }, { status: 400 });
+    }
+
+    const db = supabaseAdmin();
+    const storagePath = `ads/usados-${Date.now()}.png`;
+    const { error: uploadError } = await db.storage.from("banners").upload(storagePath, bytes, { contentType: "image/png", upsert: false });
+    if (uploadError) return NextResponse.json({ error: `storage: ${uploadError.message}` }, { status: 500 });
+    const pictureUrl = db.storage.from("banners").getPublicUrl(storagePath).data.publicUrl;
+
+    const result = await createLinkAd({
+      adSetId,
+      adName,
+      pageId,
+      instagramActorId: ref.creative?.object_story_spec?.instagram_actor_id,
+      message,
+      link: linkData.link,
+      pictureUrl,
+      ctaType: linkData.call_to_action.type,
+    });
+
+    return NextResponse.json({ ok: true, pictureUrl, ...result });
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
-
-  const db = supabaseAdmin();
-  const storagePath = `ads/usados-${Date.now()}.png`;
-  const { error: uploadError } = await db.storage.from("banners").upload(storagePath, bytes, { contentType: "image/png", upsert: false });
-  if (uploadError) return NextResponse.json({ error: `storage: ${uploadError.message}` }, { status: 500 });
-  const pictureUrl = db.storage.from("banners").getPublicUrl(storagePath).data.publicUrl;
-
-  const result = await createLinkAd({
-    adSetId,
-    adName,
-    pageId,
-    instagramActorId: ref.creative?.object_story_spec?.instagram_actor_id,
-    message,
-    link: linkData.link,
-    pictureUrl,
-    ctaType: linkData.call_to_action.type,
-  });
-
-  return NextResponse.json({ ok: true, pictureUrl, ...result });
 }
