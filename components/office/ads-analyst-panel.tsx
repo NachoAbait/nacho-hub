@@ -80,10 +80,12 @@ function AdCard({ m, cur, min, max }: { m: AdMetrics; cur: string; min: number; 
  * por carpeta, y dejar Sellados en pausa por ahora. El chequeo real de qué se puede activar vive
  * en el servidor (app/actions.ts activateMetaAdSet) — esto solo refleja lo que ya decidió el server
  * en `canActivate`, no agrega ninguna regla nueva acá. */
+const STATUS_PENDING = "#c9a13b";
+
 function ActivationPanel() {
   const [data, setData] = useState<MetaCampaignView | null | undefined>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [result, setResult] = useState<{ id: string; ok: boolean; message: string } | null>(null);
 
   function load() {
     loadMetaCampaignStructure().then(setData);
@@ -92,9 +94,9 @@ function ActivationPanel() {
 
   async function activate(id: string) {
     setBusy(id);
-    setMsg(null);
+    setResult(null);
     const r = await activateMetaAdSet(id);
-    setMsg(r.message);
+    setResult({ id, ok: r.ok, message: r.message });
     setBusy(null);
     load();
   }
@@ -108,23 +110,31 @@ function ActivationPanel() {
       <div className="flex flex-col gap-1.5">
         {data.adsets.map((a) => {
           const live = a.status === "ACTIVE";
+          const isBusy = busy === a.id;
+          const borderColor = isBusy ? STATUS_PENDING : "rgba(255,255,255,0.1)";
           return (
-            <div key={a.id} className="flex items-center justify-between gap-2 rounded-md border border-white/10 bg-white/5 px-2 py-1.5">
+            <div
+              key={a.id}
+              className="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 transition-colors"
+              style={{ borderColor, background: isBusy ? "rgba(201,161,59,0.12)" : "rgba(255,255,255,0.05)" }}
+            >
               <div className="flex flex-col">
                 <span className="text-[11px] font-semibold text-white/90">{a.name}</span>
                 <span className="text-[9px] text-white/40">
-                  {live ? `Activa · US$${a.dailyBudgetUsd?.toFixed(0) ?? "?"}/día` : "Borrador · sin gasto"} · {a.ads.length} anuncio{a.ads.length === 1 ? "" : "s"}
+                  {isBusy ? "Activando…" : live ? `Activa · US$${a.dailyBudgetUsd?.toFixed(0) ?? "?"}/día` : "Borrador · sin gasto"} · {a.ads.length} anuncio{a.ads.length === 1 ? "" : "s"}
                 </span>
               </div>
-              {live ? (
+              {isBusy ? (
+                <span className="shrink-0 rounded-full px-2.5 py-1 text-[9px] font-semibold" style={{ color: STATUS_PENDING }}>● activando…</span>
+              ) : live ? (
                 <span className="rounded-full px-2 py-0.5 text-[9px] font-semibold" style={{ color: STATUS_GOOD }}>● corriendo</span>
               ) : a.canActivate ? (
                 <button
                   onClick={() => activate(a.id)}
-                  disabled={busy === a.id}
+                  disabled={busy !== null}
                   className="shrink-0 rounded-full border border-white/20 px-2.5 py-1 text-[9px] font-semibold text-white/90 hover:bg-white/10 disabled:opacity-40"
                 >
-                  {busy === a.id ? "Activando…" : "Activar (US$10/día)"}
+                  Activar (US$10/día)
                 </button>
               ) : (
                 <span className="shrink-0 rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-white/30">en pausa a propósito</span>
@@ -133,7 +143,19 @@ function ActivationPanel() {
           );
         })}
       </div>
-      {msg && <p className="text-[10px] text-white/60">{msg}</p>}
+      {result && (
+        <div
+          className="rounded-md border px-2 py-1.5 text-[10px] font-semibold"
+          style={{
+            borderColor: result.ok ? STATUS_GOOD : STATUS_CRITICAL,
+            background: result.ok ? "rgba(12,163,12,0.12)" : "rgba(208,59,59,0.12)",
+            color: result.ok ? STATUS_GOOD : STATUS_CRITICAL,
+          }}
+        >
+          {result.ok ? "✓ " : "✗ "}
+          {result.message}
+        </div>
+      )}
     </div>
   );
 }
