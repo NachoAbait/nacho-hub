@@ -18,12 +18,13 @@ export async function POST(request: Request) {
   const adSetId = u.searchParams.get("adset_id");
   const referenceAdId = u.searchParams.get("reference_ad_id");
   const adName = u.searchParams.get("ad_name") ?? "Lista iPhones Usados";
-  const message = u.searchParams.get("message");
-  if (!adSetId || !referenceAdId || !message) {
-    return NextResponse.json({ error: "faltan adset_id, reference_ad_id o message" }, { status: 400 });
+  if (!adSetId || !referenceAdId) {
+    return NextResponse.json({ error: "faltan adset_id o reference_ad_id" }, { status: 400 });
   }
 
   const form = await request.formData();
+  const message = form.get("message");
+  if (typeof message !== "string" || !message) return NextResponse.json({ error: "falta el campo 'message'" }, { status: 400 });
   const file = form.get("image");
   if (!(file instanceof File)) return NextResponse.json({ error: "falta el archivo 'image'" }, { status: 400 });
   const bytes = Buffer.from(await file.arrayBuffer());
