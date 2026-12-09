@@ -131,6 +131,7 @@ export const REGISTERED_AGENT_IDS = [
   "competitor-scraper",
   "reel-scout",
   "ads-scout",
+  "ads-analyst",
   "content-creator",
   "copy-writer",
   "chief-of-staff",
