@@ -58,7 +58,23 @@ export async function GET(request: Request) {
       }),
     );
 
-    return NextResponse.json({ sorteo_ads: sorteoCreatives, reference_adset_full: refAdSetFull, account: accountPath() });
+    // Buscar directo en los posts recientes de Instagram de la página, por si el sorteo vigente es
+    // un post del feed que todavía no se envolvió en ningún ad (Nacho dice que lo venía editando).
+    const igUserId = "17841463481952949";
+    const igUrl = `https://graph.facebook.com/${version}/${igUserId}/media?fields=id,caption,permalink,timestamp,media_type,media_url,thumbnail_url&limit=50&access_token=${process.env.META_ADS_TOKEN}`;
+    const igRes = await fetch(igUrl, { cache: "no-store" });
+    const igJson = await igRes.json();
+    const igPosts = (igJson?.data ?? []) as Array<{ id: string; caption?: string; permalink?: string; timestamp?: string; media_type?: string; media_url?: string; thumbnail_url?: string }>;
+    const igSorteoPosts = igPosts.filter((p) => (p.caption ?? "").toLowerCase().includes("sorteo"));
+
+    return NextResponse.json({
+      sorteo_ads: sorteoCreatives,
+      reference_adset_full: refAdSetFull,
+      account: accountPath(),
+      ig_sorteo_posts: igSorteoPosts,
+      ig_posts_error: igJson?.error ?? null,
+      ig_posts_total_checked: igPosts.length,
+    });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
