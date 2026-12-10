@@ -9,6 +9,9 @@ import { DASHBOARD_COOKIE, dashboardCookieValue } from "@/lib/auth";
  */
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/login") return NextResponse.next();
+  // /legal/* queda pública a propósito: Meta la pide como URL de política de privacidad y su
+  // crawler no manda la cookie del dashboard.
+  if (request.nextUrl.pathname.startsWith("/legal/")) return NextResponse.next();
 
   const cookie = request.cookies.get(DASHBOARD_COOKIE)?.value;
   if (cookie && cookie === (await dashboardCookieValue())) return NextResponse.next();
