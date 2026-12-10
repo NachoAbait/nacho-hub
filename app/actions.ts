@@ -437,7 +437,7 @@ const BNB_2027_CAMPAIGN = "BNB 2027";
 /** Carpetas (ad sets) que Nacho autorizó activar el 09-12-2026, y la que explícitamente NO
  * ("el de los sellados no, por el momento"). Chequeo server-side, no confía en lo que mande el
  * cliente: ver activateMetaAdSet más abajo. */
-const ADSET_ALLOW_KEYWORDS = ["sorteo", "seminuevo", "usado"];
+const ADSET_ALLOW_KEYWORDS = ["sorteo", "seminuevo", "usado", "promocion"];
 const ADSET_BLOCK_KEYWORDS = ["sellado"];
 
 export interface MetaAdSetView {
