@@ -43,7 +43,15 @@ export async function GET(request: Request) {
           const url2 = `https://graph.facebook.com/${version}/${a.ad_id}?fields=id,name,created_time,updated_time,creative{id,object_story_spec,thumbnail_url,image_url,video_id,effective_object_story_id,status}&access_token=${process.env.META_ADS_TOKEN}`;
           const res2 = await fetch(url2, { cache: "no-store" });
           const full = await res2.json();
-          return { ...a, full };
+          const storyId = full?.creative?.effective_object_story_id;
+          let full_picture: string | null = null;
+          if (storyId) {
+            const url3 = `https://graph.facebook.com/${version}/${storyId}?fields=full_picture&access_token=${process.env.META_ADS_TOKEN}`;
+            const res3 = await fetch(url3, { cache: "no-store" });
+            const j3 = await res3.json();
+            full_picture = j3?.full_picture ?? null;
+          }
+          return { ...a, full, full_picture };
         } catch (e) {
           return { ...a, error: e instanceof Error ? e.message : String(e) };
         }
