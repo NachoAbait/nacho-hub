@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { accountPath, listCampaigns, listAdSets, listAds, getAdCreative } from "@/lib/meta-ads";
+import { accountPath, listCampaigns, listAdSets, listAds } from "@/lib/meta-ads";
 
 /**
  * Temporal (10-12-2026): ubicar el anuncio del Sorteo (no apareció en la auditoría anterior, que
@@ -40,8 +40,10 @@ export async function GET(request: Request) {
     const sorteoCreatives = await Promise.all(
       sorteoAds.map(async (a) => {
         try {
-          const full = await getAdCreative(a.ad_id);
-          return { ...a, link_data: full.creative.object_story_spec?.link_data ?? null };
+          const url2 = `https://graph.facebook.com/${version}/${a.ad_id}?fields=id,name,created_time,updated_time,creative{id,object_story_spec,thumbnail_url,image_url,video_id,effective_object_story_id,status}&access_token=${process.env.META_ADS_TOKEN}`;
+          const res2 = await fetch(url2, { cache: "no-store" });
+          const full = await res2.json();
+          return { ...a, full };
         } catch (e) {
           return { ...a, error: e instanceof Error ? e.message : String(e) };
         }
