@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { accountPath, listCampaigns, listAdSets, listAds, getAdSet } from "@/lib/meta-ads";
+import { accountPath, listCampaigns, listAdSets, listAds, getAdCreative } from "@/lib/meta-ads";
 
 /**
  * Temporal (10-12-2026): ubicar el anuncio del Sorteo (no apareció en la auditoría anterior, que
@@ -36,7 +36,19 @@ export async function GET(request: Request) {
       refAdSetFull = await res.json();
     }
 
-    return NextResponse.json({ all_ads: allAds, reference_adset_full: refAdSetFull, account: accountPath() });
+    const sorteoAds = allAds.filter((a) => a.ad_name.toLowerCase().includes("sorteo"));
+    const sorteoCreatives = await Promise.all(
+      sorteoAds.map(async (a) => {
+        try {
+          const full = await getAdCreative(a.ad_id);
+          return { ...a, link_data: full.creative.object_story_spec?.link_data ?? null };
+        } catch (e) {
+          return { ...a, error: e instanceof Error ? e.message : String(e) };
+        }
+      }),
+    );
+
+    return NextResponse.json({ sorteo_ads: sorteoCreatives, reference_adset_full: refAdSetFull, account: accountPath() });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
