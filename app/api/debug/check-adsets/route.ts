@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
-import { listAdSets, listAds, listCampaigns } from "@/lib/meta-ads";
+import { accountPath, listAdSets, listAds, listCampaigns } from "@/lib/meta-ads";
+
+interface RawAdSet {
+  id: string;
+  name: string;
+  campaign_id: string;
+  campaign?: { id: string; name: string };
+  effective_status: string;
+}
 
 /**
  * Herramienta temporal de una sola vez (10-12-2026): Nacho reporta que al entrar a una carpeta en
@@ -27,7 +35,22 @@ export async function GET(request: Request) {
         ads: (await listAds(a.id)).map((ad) => ({ id: ad.id, name: ad.name, status: ad.effective_status })),
       })),
     );
-    return NextResponse.json({ campaign: { id: campaign.id, name: campaign.name }, adsets: out });
+
+    // Todos los ad sets de la cuenta (no solo los de esta campaña), para ver si "PROMOCIONES" vive
+    // en otro lado.
+    const version = process.env.META_GRAPH_VERSION ?? "v23.0";
+    const url = `https://graph.facebook.com/${version}/${accountPath()}/adsets?fields=id,name,campaign_id,campaign{id,name},effective_status&limit=100&access_token=${process.env.META_ADS_TOKEN}`;
+    const res = await fetch(url, { cache: "no-store" });
+    const json = (await res.json()) as { data?: RawAdSet[]; error?: { message: string } };
+    const allAdsets = (json.data ?? []).map((a) => ({
+      id: a.id,
+      name: a.name,
+      campaign_id: a.campaign_id,
+      campaign_name: a.campaign?.name ?? null,
+      status: a.effective_status,
+    }));
+
+    return NextResponse.json({ campaign: { id: campaign.id, name: campaign.name }, adsets: out, all_adsets_in_account: allAdsets, raw_error: json.error });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
